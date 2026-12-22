@@ -56,12 +56,42 @@ export type Cv = {
   updatedAt: string;
 };
 
+/** One paragraph of a cover letter. `from` says what it draws on besides profile facts. */
+export type Source = "role" | "company" | "posting";
+export type Paragraph = Line & { from: Source[]; standard?: boolean };
+export type Letter = {
+  paragraphs: Paragraph[];
+  /** Printed above the greeting when it should differ from the job's own title. */
+  heading?: string;
+  address: string;
+  /** His own answers to "Why this role?" and "Why this company?". */
+  whyRole: string;
+  whyCompany: string;
+  pages: number;
+  updatedAt: string;
+};
+export type Answer = { id: string; question: string; answer: string };
+
+export type Visa = { name: string; ends: string };
+/** What the posting says about visas and contract length. Dates are YYYY-MM-DD or empty. */
+export type VisaSignal = {
+  sponsorship: "offers" | "refuses" | "permanent" | "silent";
+  quote: string;
+  months: number;
+  start: string;
+  end: string;
+  termQuote: string;
+};
+export type VisaChoice = { setAside: boolean; sponsor: { name: string; town: string } | null; noneOfThese: boolean };
+
 export type Match = "yes" | "partly" | "unconfirmed" | "no";
 export type Fit = {
   verdict: string;
   catch: string;
   wants: { need: string; match: Match; why: string }[];
   templateId: string;
+  /** Missing on jobs checked before the visa check existed. */
+  visa?: VisaSignal;
 };
 export type Question = {
   id: string;
@@ -85,7 +115,7 @@ export type Job = {
   chasedOn: string;
   notes: string;
   fit: Fit | null;
-  busy: "" | "fit" | "cv";
+  busy: "" | "fit" | "cv" | "letter";
   error: string;
   createdAt: string;
   updatedAt: string;
@@ -96,4 +126,6 @@ export type Seed = {
   entries: (Omit<Entry, "right" | "links" | "location" | "dates" | "org"> &
     Partial<Entry> & { facts: { id: string; text: string; confirmed?: boolean; note?: string }[] })[];
   templates: Template[];
+  visa?: Visa;
+  answers?: Omit<Answer, "id">[];
 };

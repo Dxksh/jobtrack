@@ -6,9 +6,10 @@ import { ApplyStep } from "@/components/apply-step";
 import { Submit, Watch } from "@/components/bits";
 import { CvEditor } from "@/components/cv-editor";
 import { FitStep } from "@/components/fit-step";
+import { LetterEditor, LetterForm } from "@/components/letter";
 import { day, today } from "@/lib/dates";
 import * as db from "@/lib/db";
-import { cvFlags } from "@/lib/overview";
+import { cvFlags, letterState, visaCheck } from "@/lib/overview";
 
 const STEPS = [["fit", "1. Check the fit"], ["cv", "2. Finish the CV"], ["apply", "3. Apply"]] as const;
 
@@ -19,11 +20,13 @@ export async function generateMetadata({ params }: PageProps<"/jobs/[id]">): Pro
 export default async function JobPage({ params, searchParams }: PageProps<"/jobs/[id]">) {
   const job = db.job((await params).id);
   if (!job) notFound();
-  const asked = (await searchParams).step;
+  const { step: asked, again } = await searchParams;
   const cv = db.cv(job.id);
   const facts = db.facts();
   const flagged = cv ? cvFlags(job, cv, facts) : {};
-  const step = STEPS.find(([id]) => id === asked)?.[0] ?? (job.stage !== "To apply" ? "apply" : cv ? "cv" : "fit");
+  const written = letterState(job);
+  // The letter is optional, so it opens from step 3 instead of having a step of its own.
+  const step = asked === "letter" ? "letter" : STEPS.find(([id]) => id === asked)?.[0] ?? (job.stage !== "To apply" ? "apply" : cv ? "cv" : "fit");
   const templates = db.templates();
   const closes = job.closes && `${job.closes < today() ? "Closed" : "Closes"} ${day(job.closes)}.`;
   const place = [job.company, job.location].filter(Boolean).join(", ");
@@ -35,7 +38,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
       <p className="sub">{[place && `${place}.`, closes].filter(Boolean).join(" ")}</p>
       <nav className="steps" aria-label="Steps">
         {STEPS.map(([id, label]) => (
-          <Link key={id} href={`/jobs/${job.id}?step=${id}`} aria-current={id === step ? "step" : undefined}>{label}</Link>
+          <Link key={id} href={`/jobs/${job.id}?step=${id}`} aria-current={id === (step === "letter" ? "apply" : step) ? "step" : undefined}>{label}</Link>
         ))}
       </nav>
 
@@ -48,7 +51,8 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
 
       {step === "fit" && (
         job.busy === "fit" ? <Working title="Reading the posting" detail="Claude is comparing it with your profile. This can take a minute." />
-        : job.fit ? <FitStep job={job} fit={job.fit} questions={db.questions(job.id)} entries={db.entries()} templates={templates} hasCv={!!cv} />
+        : job.fit ? <FitStep job={job} fit={job.fit} questions={db.questions(job.id)} entries={db.entries()} templates={templates} hasCv={!!cv}
+            visa={visaCheck(job)} visaSetAside={db.visaChoice(job.id).setAside} />
         : <Posting text={job.posting} />
       )}
 
@@ -73,7 +77,22 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
         )
       )}
 
-      {step === "apply" && <ApplyStep job={job} hasCv={!!cv} flagged={Object.keys(flagged).length} pages={cv?.pages ?? 0} />}
+      {step === "letter" && (
+        <>
+          <p className="back"><Link href={`/jobs/${job.id}?step=apply`}>Back to Apply</Link></p>
+          {job.busy === "letter" ? <Working title="Writing your cover letter" detail="Claude writes it, then the app makes the PDF. This can take a minute." />
+            : written && !again ? <LetterEditor job={job} letter={written.letter} flags={written.flags} facts={facts} contact={db.contact()} />
+            : <LetterForm job={job} letter={written?.letter ?? null} />}
+        </>
+      )}
+
+      {step === "apply" && (
+        <ApplyStep
+          job={job} hasCv={!!cv} flagged={Object.keys(flagged).length} pages={cv?.pages ?? 0}
+          letter={written && { pages: written.letter.pages, flagged: Object.keys(written.flags).length }}
+          answers={db.answers()} companies={db.jobs().map((j) => j.company)}
+        />
+      )}
     </>
   );
 }

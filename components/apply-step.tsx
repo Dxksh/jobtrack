@@ -1,29 +1,49 @@
 import Link from "next/link";
 import { deleteJob, saveDetails, setStage } from "@/app/actions";
-import type { Job } from "@/lib/types";
+import type { Answer, Job } from "@/lib/types";
+import { AnswerList } from "./answers";
 import { ConfirmButton, Submit } from "./bits";
 
-export function ApplyStep({ job, hasCv, flagged, pages }: { job: Job; hasCv: boolean; flagged: number; pages: number }) {
+const length = (pages: number) => (pages === 1 ? "One page" : `Runs to ${pages} pages`);
+const toCheck = (n: number, what: string) => n > 0 && <b className="bad">{n} {what}{n === 1 ? "" : "s"} to check</b>;
+
+export function ApplyStep({ job, hasCv, flagged, pages, letter, answers, companies }: {
+  job: Job; hasCv: boolean; flagged: number; pages: number;
+  letter: { pages: number; flagged: number } | null; answers: Answer[]; companies: string[];
+}) {
   const move = (stage: string, label: string, className = "plain") => (
     <form action={setStage.bind(null, job.id, stage)}><Submit className={className}>{label}</Submit></form>
   );
-  const warning = [
-    pages > 1 && `Your CV runs to ${pages} pages.`,
-    flagged > 0 && `${flagged} ${flagged === 1 ? "line on your CV still needs" : "lines on your CV still need"} checking.`,
-  ].filter(Boolean).join(" ");
+  const toApply = job.stage === "To apply";
 
   return (
     <div className="two">
       <section>
-        <h2>{job.stage === "To apply" ? "Send it" : `Stage: ${job.stage}`}</h2>
-        {job.stage === "To apply" && <p className="lead">Download your CV, then apply on the company’s own site. Come back and mark it as applied.</p>}
-        {hasCv && warning && <p className="notice"><span>{warning} <Link href={`/jobs/${job.id}?step=cv`}>Open CV</Link></span></p>}
+        <h2>{toApply ? "Send it" : `Stage: ${job.stage}`}</h2>
+        {toApply && <p className="lead">Download what they ask for, then apply on the company’s own site. Come back and mark it as applied.</p>}
+        <ul className="docs">
+          <li>
+            <div><b>CV</b><p>{hasCv ? <>{length(pages)} {toCheck(flagged, "line")}</> : "Not written yet"}</p></div>
+            {hasCv ? (
+              <div className="row">
+                {(pages > 1 || flagged > 0) && <Link className="plain" href={`/jobs/${job.id}?step=cv`}>Open</Link>}
+                <a className={toApply ? "primary" : "plain"} href={`/jobs/${job.id}/pdf`}>{pages > 1 || flagged ? "Download PDF anyway" : "Download PDF"}</a>
+              </div>
+            ) : <Link className="plain" href={`/jobs/${job.id}?step=cv`}>Write a CV first</Link>}
+          </li>
+          <li>
+            <div><b>Cover letter</b><p>{letter ? <>{length(letter.pages)} {toCheck(letter.flagged, "paragraph")}</> : job.busy === "letter" ? "Being written now" : "Optional"}</p></div>
+            {letter ? (
+              <div className="row">
+                <Link className="plain" href={`/jobs/${job.id}?step=letter`}>Open</Link>
+                <a className={toApply ? "primary" : "plain"} href={`/jobs/${job.id}/letter`}>{letter.pages > 1 || letter.flagged ? "Download PDF anyway" : "Download PDF"}</a>
+              </div>
+            ) : <Link className="plain" href={`/jobs/${job.id}?step=letter`}>{job.busy === "letter" ? "Open" : "Write a cover letter"}</Link>}
+          </li>
+        </ul>
         <div className="row">
-          {hasCv
-            ? <a className={job.stage === "To apply" ? "primary" : "plain"} href={`/jobs/${job.id}/pdf`}>{warning ? "Download PDF anyway" : "Download PDF"}</a>
-            : <Link className="plain" href={`/jobs/${job.id}?step=cv`}>Write a CV first</Link>}
           {job.url && <a className="plain" href={job.url} target="_blank" rel="noreferrer">Open the posting</a>}
-          {job.stage === "To apply" && move("Applied", "Mark as applied")}
+          {toApply && move("Applied", "Mark as applied")}
         </div>
         {(job.stage === "Applied" || job.stage === "Interview") && (
           <>
@@ -33,6 +53,12 @@ export function ApplyStep({ job, hasCv, flagged, pages }: { job: Job; hasCv: boo
               {move("Offer", "Got an offer")}
               {move("Rejected", "Rejected")}
             </div>
+          </>
+        )}
+        {(toApply || job.stage === "Applied") && (
+          <>
+            <h2 className="gap">Saved answers</h2>
+            <AnswerList answers={answers} companies={companies} company={job.company} />
           </>
         )}
       </section>
@@ -48,7 +74,7 @@ export function ApplyStep({ job, hasCv, flagged, pages }: { job: Job; hasCv: boo
           <label className="wide">Notes<textarea name="notes" rows={5} defaultValue={job.notes} /></label>
           <Submit>Save details</Submit>
         </form>
-        <div className="gap"><ConfirmButton label="Delete this job" confirm="Delete the job and its CV" action={deleteJob.bind(null, job.id)} /></div>
+        <div className="gap"><ConfirmButton label="Delete this job" confirm="Delete the job, its CV and its letter" action={deleteJob.bind(null, job.id)} /></div>
       </section>
     </div>
   );

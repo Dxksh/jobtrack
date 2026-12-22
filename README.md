@@ -1,7 +1,7 @@
 <h1 align="center">Jobtrack</h1>
 
 <p align="center">
-  Paste a job description, get an honest one-page CV for it, and keep track of every application. Runs entirely on your own Mac.
+  Paste a job description, get an honest one-page CV and cover letter for it, and keep track of every application. Runs entirely on your own Mac.
 </p>
 
 <p align="center">
@@ -24,13 +24,16 @@
 ## ✨ Features
 
 - **🔍 Fit check first** — compares the posting with your profile and points out catches, such as a job title that doesn't match the duties.
+- **🛂 Visa check** — for people on a UK visa. Shows what the posting says about sponsorship, whether a contract ends before your visa does, and whether the company is on the government's sponsor register. You can set it aside for any job.
 - **💬 Asks what you forgot** — if the job wants something your profile lacks, it asks. Your answer is saved for every future CV.
 - **🧾 CVs you can trace** — every line links to facts you have confirmed. Click a line to see where it came from and what it said before.
 - **🚩 Flags made-up claims** — code, not the model, checks that each number, tool and company name appears in the facts behind the line.
 - **📄 One page, your layout** — the model picks and words the content. The app builds the LaTeX, makes the PDF and trims it to fit.
+- **✉️ Cover letters** — asks why you want the role and the company, and uses only your answers. Each paragraph shows what it is based on, and invented reasons are flagged.
+- **📋 Saved answers** — keep answers to questions that keep coming up. Paste several at once, copy them while you apply, and get a warning if one names a different company.
 - **✅ To-do list** — each job shows its next step, with a nudge after two weeks without a reply.
 - **📊 Applications table** — filter by stage or CV, search, and sort by any column.
-- **🔒 Local and private** — your data stays in a database on your Mac. Job postings and profile facts are sent to Claude. Your contact details aren't.
+- **🔒 Local and private** — your data stays in a database on your Mac. Job postings and profile facts are sent to Claude. Your contact details and visa date aren't. The sponsor register is downloaded from GOV.UK.
 
 It never submits an application for you.
 
@@ -39,11 +42,12 @@ It never submits an application for you.
 1. **Paste a job** — the whole posting, small print included.
 2. **Check the fit** — see what matches, what's missing and any catches, then answer a few questions.
 3. **Finish the CV** — read each change, edit any line and clear any flags.
-4. **Apply** — download the PDF, apply on the company's site, and mark it as applied.
+4. **Apply** — download the CV, add a cover letter if they want one, copy your saved answers, apply on the company's site, and mark it as applied.
 
 <p align="center">
-  <img src="docs/fit.png" width="410" alt="The fit check, with matches, a warning and questions" />
+  <img src="docs/fit.png" width="410" alt="The fit check, with a visa check, matches and questions" />
   <img src="docs/home.png" width="410" alt="The home page, with a box to paste a job and a to-do list" />
+  <img src="docs/letter.png" width="410" alt="A cover letter, with the facts behind one paragraph shown at the side" />
 </p>
 
 ## 🧱 Tech stack
@@ -103,24 +107,30 @@ npm run typecheck
 
 - **Only confirmed facts** are given to the model when it writes a CV.
 - **Job titles, employers and dates** come from your profile, never from the model.
+- **Reasons and feelings** in a cover letter come only from what you typed.
+- **Quotes are checked.** What the visa check says a posting states has to appear in it word for word.
 - **Numbers are compared by value**, so "10M+" matches "10 million" but "50%" doesn't match "50 people".
 - **Postings are untrusted.** They are passed as data, and the model has no tools to act with.
 - **Local requests only.** The app has no login, so it refuses requests from other websites and other machines.
 
-The check can't catch every generous turn of phrase, so read each CV before you send it.
+The check can't catch every generous turn of phrase, so read each CV and letter before you send it.
 
 ## 📁 Project structure
 
 ```
 app/                  pages, Server Actions and the PDF download
-components/           table, CV editor, profile facts and job steps
+components/           table, CV and letter editors, saved answers, profile facts and job steps
 lib/
-  check.ts            checks each CV line against its facts
-  prompts.ts          what Claude is asked, and how replies become a CV
+  check.ts            checks each CV line and letter paragraph against its facts
+  prompts.ts          what Claude is asked, and how replies become a CV or letter
   claude.ts           runs Claude Code
-  latex.ts, pdf.ts    CV to LaTeX to PDF
+  latex.ts, pdf.ts    CV or letter to LaTeX to PDF
+  visa.ts             decides what the visa check says
+  sponsors.ts         reads the sponsor register and matches company names
+  register.ts         downloads the register and keeps a copy
+  answers.ts          splits pasted answers and spots other company names
   todo.ts             next step for each job
-  work.ts             fit checks and CV writing in the background
+  work.ts             fit checks, CV and letter writing in the background
   db.ts               SQLite tables and queries
 seed/                 the made-up demo profile
 test/                 tests

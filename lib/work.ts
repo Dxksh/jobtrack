@@ -2,11 +2,17 @@ import { askClaude } from "./claude.ts";
 import { mapLines, placedLines } from "./cv.ts";
 import { today } from "./dates.ts";
 import * as db from "./db.ts";
-import { buildPdf } from "./pdf.ts";
-import { buildDoc, cvRequest, fitRequest, shortenRequest, type CvReply, type FitReply, type ShortenReply } from "./prompts.ts";
-import type { CvDoc, Job } from "./types.ts";
+import { buildLetterPdf, buildPdf } from "./pdf.ts";
+import {
+  buildDoc, buildParagraphs, cvRequest, fitRequest, letterRequest, shortenRequest,
+  type CvReply, type FitReply, type LetterReply, type ShortenReply,
+} from "./prompts.ts";
+import { refreshRegister } from "./register.ts";
+import type { CvDoc, Job, Letter, Paragraph } from "./types.ts";
 
 const SHORTEN_TRIES = 3;
+/** Words to ask for in a letter. The second is only used if the first runs over a page. */
+const LETTER_WORDS = [330, 240];
 
 /** Runs slow work after the page has responded. The page watches `busy` and `error` for the outcome. */
 function inBackground(jobId: string, busy: Exclude<Job["busy"], "">, work: () => Promise<void>) {
@@ -25,11 +31,15 @@ export function checkFit(jobId: string) {
     const job = db.job(jobId)!;
     const templates = db.templates();
     const { system, prompt, schema } = fitRequest(job.posting, db.entries(), db.facts(), templates, today());
-    const r = await askClaude<FitReply>(system, prompt, schema);
+    // An old or missing register is shown as such, so a failed download never stops the fit check.
+    const [r] = await Promise.all([
+      askClaude<FitReply>(system, prompt, schema),
+      db.visa() ? refreshRegister().catch((e) => console.error(e)) : null,
+    ]);
     db.updateJob(jobId, {
       title: r.title || "Untitled job", company: r.company, location: r.location,
       closes: /^\d{4}-\d\d-\d\d$/.test(r.closes) ? r.closes : "",
-      fit: { verdict: r.verdict, catch: r.catch, wants: r.wants, templateId: r.template },
+      fit: { verdict: r.verdict, catch: r.catch, wants: r.wants, templateId: r.template, visa: r.visa },
     });
     db.replaceQuestions(jobId, r.questions.map((q) => ({ text: q.question, hint: q.hint, entryId: q.entry })));
   });
@@ -84,3 +94,31 @@ export async function changeLine(jobId: string, lineId: string, change: Paramete
   const { pages } = await buildPdf(db.contact(), doc);
   db.saveCv(jobId, { ...cv, doc, pages });
 }
+
+export function writeLetter(jobId: string, a: { whyRole: string; whyCompany: string; note: string }) {
+  inBackground(jobId, "letter", async () => {
+    const job = db.job(jobId)!;
+    const base = { ...a, posting: job.posting, title: job.title, company: job.company, entries: db.entries(), facts: db.facts() };
+    const letter = { whyRole: a.whyRole, whyCompany: a.whyCompany, address: db.letter(jobId)?.address ?? "" };
+    for (const words of LETTER_WORDS) {
+      const { system, prompt, schema } = letterRequest({ ...base, words });
+      const paragraphs = buildParagraphs(job.company, await askClaude<LetterReply>(system, prompt, schema));
+      if ((await storeLetter(jobId, { ...letter, paragraphs })) === 1) return;
+    }
+  });
+}
+
+async function storeLetter(jobId: string, letter: Omit<Letter, "pages" | "updatedAt">): Promise<number> {
+  const { pages } = await buildLetterPdf(db.contact(), db.job(jobId)!.title, { ...letter, pages: 0, updatedAt: "" });
+  db.saveLetter(jobId, { ...letter, pages });
+  return pages;
+}
+
+/** Applies his own edit to a letter, then recounts the pages. */
+export async function changeLetter(jobId: string, change: (l: Letter) => Partial<Letter>) {
+  const letter = db.letter(jobId);
+  if (letter) await storeLetter(jobId, { ...letter, ...change(letter) });
+}
+
+export const changeParagraph = (jobId: string, id: string, change: (p: Paragraph) => Paragraph | null) =>
+  changeLetter(jobId, (l) => ({ paragraphs: l.paragraphs.map((p) => (p.id === id ? change(p) : p)).filter((p) => p !== null) }));

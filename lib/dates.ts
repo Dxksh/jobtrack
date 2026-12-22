@@ -12,3 +12,12 @@ export const dayAndTime = (d: string) =>
 
 export const daysBetween = (from: string, to: string) =>
   Math.round((at(to.slice(0, 10)).getTime() - at(from.slice(0, 10)).getTime()) / 86_400_000);
+
+export const month = (d: string) => at(d).toLocaleDateString("en-GB", { month: "long", year: "numeric" });
+
+/** Moves a date by whole months, stopping at the end of a shorter month. */
+export function addMonths(d: string, n: number): string {
+  const [y, m, dayOfMonth] = d.split("-").map(Number);
+  const last = new Date(y, m + n, 0).getDate();
+  return today(new Date(y, m - 1 + n, Math.min(dayOfMonth, last)));
+}

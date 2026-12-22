@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { saveContact } from "@/app/actions";
+import { saveContact, saveVisa } from "@/app/actions";
 import { Submit } from "@/components/bits";
 import { AddFact, FactRow } from "@/components/facts";
 import * as db from "@/lib/db";
@@ -12,6 +12,7 @@ export default async function Profile({ searchParams }: PageProps<"/profile">) {
   const entries = db.entries();
   const facts = db.facts();
   const contact = db.contact();
+  const visa = db.visa();
   const waiting = facts.filter((f) => !f.confirmed).length;
 
   return (
@@ -27,6 +28,16 @@ export default async function Profile({ searchParams }: PageProps<"/profile">) {
             <Link href={onlyUnconfirmed ? "/profile" : "/profile?show=unconfirmed"}>{onlyUnconfirmed ? "Show everything" : "Show only these"}</Link>
           </span>
         </p>
+      )}
+      {!onlyUnconfirmed && (
+        <section className="group">
+          <div><h2>Right to work</h2><p className="sub">Used for the visa check. This stays on your Mac and isn’t sent to Claude. Leave the date empty if you don’t have a visa.</p></div>
+          <form action={saveVisa} className="details" key={JSON.stringify(visa)}>
+            <label>Visa<input name="name" defaultValue={visa?.name} placeholder="Graduate visa" /></label>
+            <label>Ends on<input type="date" name="ends" defaultValue={visa?.ends} /></label>
+            <Submit className="plain">Save visa</Submit>
+          </form>
+        </section>
       )}
       {entries.map((e) => {
         const own = facts.filter((f) => f.entryId === e.id && (!onlyUnconfirmed || !f.confirmed));

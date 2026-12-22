@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { today } from "./dates.ts";
-import type { Contact, Cv, Entry, Fact, Job, Question, Seed, Template } from "./types.ts";
+import type { Answer, Contact, Cv, Entry, Fact, Job, Letter, Question, Seed, Template, Visa, VisaChoice } from "./types.ts";
 
 export const dataDir = path.resolve(/* turbopackIgnore: true */ process.env.JOBTRACK_DATA ?? "data");
 export const newId = () => randomUUID().slice(0, 8);
@@ -24,6 +24,9 @@ create table if not exists questions (id text primary key, position integer not 
   text text not null, hint text not null, entry_id text not null, status text not null);
 create table if not exists cvs (job_id text primary key references jobs(id) on delete cascade, template_id text not null,
   doc text not null, pages integer not null, left_out text not null, updated_at text not null);
+create table if not exists visa_choices (job_id text primary key references jobs(id) on delete cascade, choice text not null);
+create table if not exists letters (job_id text primary key references jobs(id) on delete cascade, letter text not null);
+create table if not exists answers (id text primary key, position integer not null, question text not null, answer text not null);
 `;
 
 function open(): DatabaseSync {
@@ -46,6 +49,9 @@ function seed(db: DatabaseSync) {
   db.exec("begin");
   try {
     db.prepare("insert into settings values ('contact', ?)").run(JSON.stringify(data.contact));
+    if (data.visa) db.prepare("insert into settings values ('visa', ?)").run(JSON.stringify(data.visa));
+    data.answers?.forEach((a, i, list) =>
+      db.prepare("insert into answers values (?,?,?,?)").run(newId(), list.length - i, a.question, a.answer));
     let n = 0;
     data.entries.forEach((e, i) => {
       db.prepare("insert into entries values (?,?,?,?,?,?,?,?,?)").run(
@@ -75,6 +81,12 @@ const json = <T>(v: string | number | null) => JSON.parse(String(v)) as T;
 // Profile
 export const contact = () => json<Contact>(get("select value from settings where key = 'contact'")!.value);
 export const saveContact = (c: Contact) => run("update settings set value = ? where key = 'contact'", JSON.stringify(c));
+
+export const visa = (): Visa | null => {
+  const r = get("select value from settings where key = 'visa'");
+  return r ? json<Visa>(r.value) : null;
+};
+export const saveVisa = (v: Visa) => run("insert or replace into settings values ('visa', ?)", JSON.stringify(v));
 
 export const entries = (): Entry[] =>
   all("select * from entries order by position").map((r) => ({
@@ -152,3 +164,27 @@ export const cvs = () => new Map(all("select * from cvs").map((r) => [String(r.j
 export function saveCv(jobId: string, c: Omit<Cv, "updatedAt">): void {
   run("insert or replace into cvs values (?,?,?,?,?,?)", jobId, c.templateId, JSON.stringify(c.doc), c.pages, JSON.stringify(c.leftOut), new Date().toISOString());
 }
+
+export function visaChoice(jobId: string): VisaChoice {
+  const r = get("select choice from visa_choices where job_id = ?", jobId);
+  return r ? json(r.choice) : { setAside: false, sponsor: null, noneOfThese: false };
+}
+export const saveVisaChoice = (jobId: string, change: Partial<VisaChoice>) =>
+  run("insert or replace into visa_choices values (?, ?)", jobId, JSON.stringify({ ...visaChoice(jobId), ...change }));
+
+export const letter = (jobId: string): Letter | null => {
+  const r = get("select letter from letters where job_id = ?", jobId);
+  return r ? json(r.letter) : null;
+};
+export const saveLetter = (jobId: string, l: Omit<Letter, "updatedAt">) =>
+  run("insert or replace into letters values (?, ?)", jobId, JSON.stringify({ ...l, updatedAt: new Date().toISOString() }));
+
+// Saved answers, newest first
+export const answers = (): Answer[] =>
+  all("select * from answers order by position desc").map((r) => ({ id: String(r.id), question: String(r.question), answer: String(r.answer) }));
+export function addAnswers(list: Omit<Answer, "id">[]): void {
+  for (const a of list.toReversed())
+    run("insert into answers select ?, coalesce(max(position), 0) + 1, ?, ? from answers", newId(), a.question, a.answer);
+}
+export const editAnswer = (a: Answer) => run("update answers set question = ?, answer = ? where id = ?", a.question, a.answer, a.id);
+export const deleteAnswer = (id: string) => run("delete from answers where id = ?", id);

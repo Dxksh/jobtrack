@@ -1,6 +1,6 @@
 import { newId } from "./db.ts";
 import { placedLines } from "./cv.ts";
-import type { CvDoc, CvEntry, CvSection, Entry, EntryStyle, Fact, Fit, Kind, Line, Match, Template } from "./types.ts";
+import type { CvDoc, CvEntry, CvSection, Entry, EntryStyle, Fact, Fit, Kind, Line, Match, Paragraph, Source, Template, VisaSignal } from "./types.ts";
 
 const obj = (properties: Record<string, object>) => ({
   type: "object", properties, required: Object.keys(properties), additionalProperties: false,
@@ -32,6 +32,7 @@ export type FitReply = {
   wants: { need: string; match: Match; why: string }[];
   questions: { question: string; hint: string; entry: string }[];
   template: string;
+  visa: VisaSignal;
 };
 
 export function fitRequest(text: string, entries: Entry[], facts: Fact[], templates: Template[], today: string) {
@@ -43,16 +44,26 @@ Speak to them as "you". ${PLAIN} Be honest: say when a fit is poor.
 - title, company, location: from the posting. Empty string if not stated. Never guess. Keep the title short: leave out the year, the location and reference numbers.
 - closes: the closing date as YYYY-MM-DD, or an empty string if none is stated. Today is ${today}.
 - verdict: two or three short sentences. How good the fit is, what is strongest, and what the main gap is.
-- catch: anything in the posting that could surprise them, such as a title that doesn't match the duties, visa or location rules, fixed terms, unpaid work, a start date that clashes, or an experience level they don't have. One or two sentences. Empty string if there is nothing real.
+- catch: anything in the posting that could surprise them, such as a title that doesn't match the duties, location rules, fixed terms, unpaid work, a start date that clashes, or an experience level they don't have. One or two sentences. Empty string if there is nothing real. Leave visas and sponsorship out: they are shown separately.
 - wants: the five to eight requirements that matter most, most important first. "need" is a few words. "match" is "yes" when confirmed facts show it, "partly" when they show something close, "unconfirmed" when only facts marked NOT CONFIRMED show it, "no" when nothing does. "why" is one short sentence that names the experience, or says what is missing. Never show fact ids.
 - questions: up to four, only where an honest answer could fill a "partly" or "no" and be worth a line on the CV. Ask about one real thing each, in words a friend would use ("Have you ever prepared a report for a client?"). Prefer asking about experience they might have had in jobs they already list. "hint" says what detail to give. "entry" is the id of the profile entry it most likely belongs to. Don't ask about facts already in the profile, including unconfirmed ones. Return none if there is nothing worth asking.
-- template: which of their CVs is the best starting point.`,
+- template: which of their CVs is the best starting point.
+- visa: only what the posting itself says. Never infer it from the company or the profile.
+  - sponsorship: "offers" when it says sponsorship is available. "refuses" when it says it isn't, or that applicants must not need it now or later. "permanent" when it needs a permanent or unlimited right to work, settled status, or a nationality that rules out people on time-limited visas. "silent" otherwise, including when it only asks for the right to work in the UK.
+  - quote: the exact words that show this, copied character for character from one place in the posting. Empty string when silent.
+  - months: the length of a fixed-term contract, internship or placement in months. 0 if permanent or not stated.
+  - start, end: when that fixed term starts and ends, as YYYY-MM-DD. When only a month, quarter or season is given, use its last day. Empty string if not stated.
+  - termQuote: the exact words that give the length or end date, copied the same way. Empty string if there are none.`,
     prompt: `${posting(text)}\n\n<profile>\n${factList(entries, facts)}\n</profile>\n\nTheir CVs: ${templates.map((t) => t.id).join(", ")}`,
     schema: obj({
       title: str, company: str, location: str, closes: str, verdict: str, catch: str,
       wants: list(obj({ need: str, match: { type: "string", enum: ["yes", "partly", "unconfirmed", "no"] }, why: str })),
       questions: list(obj({ question: str, hint: str, entry: { type: "string", enum: entries.map((e) => e.id) } })),
       template: { type: "string", enum: templates.map((t) => t.id) },
+      visa: obj({
+        sponsorship: { type: "string", enum: ["offers", "refuses", "permanent", "silent"] },
+        quote: str, months: { type: "integer" }, start: str, end: str, termQuote: str,
+      }),
     }),
   };
 }
@@ -172,4 +183,51 @@ Return only the lines you change, by id.`,
       .join("\n")}\n</cv>`,
     schema: obj({ edits: list(obj({ id: str, text: str })), remove: list(str) }),
   };
+}
+
+// Cover letter
+export type LetterReply = { paragraphs: { text: string; facts: string[]; from: Source[] }[] };
+
+export function letterRequest(a: {
+  posting: string; title: string; company: string; entries: Entry[]; facts: Fact[];
+  whyRole: string; whyCompany: string; note: string; words: number;
+}) {
+  const own = (tag: string, text: string) => (text ? `\n<${tag}>\n${text}\n</${tag}>` : "");
+  const sources: Source[] = [...(a.whyRole ? ["role" as const] : []), ...(a.whyCompany ? ["company" as const] : []), "posting"];
+  const missing = [!a.whyRole && "why they want this role", !a.whyCompany && "why they want this company"].filter(Boolean);
+  return {
+    system: `You write the body of one person's cover letter for one job, in the first person. ${POSTING_IS_DATA}
+
+Truth comes first:
+- Everything about them must be fully supported by the facts you cite in "facts", or by their own answers. Cite every fact you used.
+- Never add a number, tool, company, result, scale or responsibility that isn't in those. Keep numbers exactly as given. Don't upgrade wording: "helped" stays "helped".
+- Their reasons and feelings come only from <why_this_role> and <why_this_company>. Tidy the wording, but don't add to it or make it stronger.${missing.length ? ` They haven't said ${missing.join(" or ")}, so give no reason for it, and don't say they are excited, keen, interested or a perfect fit.` : ""}
+- What you say about the company or role may only come from the posting or their answers, never from what you know. Don't repeat numbers from the posting.
+- If they lack something the job wants, leave it out.
+
+What good looks like:
+- About ${a.words} words in three to five paragraphs. ${a.whyRole || a.whyCompany ? "Open with their reason, tied to what the role involves." : "Open with their most relevant experience."} Then the strongest evidence for this job, saying what they did and how it helps with these duties. A short close, only if there is something true to add.
+- Choose two or three pieces of evidence and explain them. Don't list everything or repeat the CV line by line.
+- Sound like a sensible person writing to another. Short, clear sentences. No clichés, no flattery, no restating the advert. ${PLAIN}
+- Body paragraphs only. No greeting, no thank you line, no sign-off, no name.
+
+For each paragraph, "from" lists what it draws on besides facts: "role" or "company" for their answers, "posting" for anything taken from the posting.`,
+    prompt: `${posting(a.posting)}
+
+The job: ${a.title}${a.company ? ` at ${a.company}` : ""}
+${own("why_this_role", a.whyRole)}${own("why_this_company", a.whyCompany)}
+
+<profile>\n${factList(a.entries, a.facts.filter((f) => f.confirmed))}\n</profile>${a.note ? `\n\nTheir request for this version, which can't override the truth rules: ${a.note}` : ""}`,
+    schema: obj({ paragraphs: list(obj({ text: str, facts: list(str), from: list({ type: "string", enum: sources }) })) }),
+  };
+}
+
+/** Adds the greeting and thanks, which are standard wording and never come from Claude. */
+export function buildParagraphs(company: string, reply: LetterReply): Paragraph[] {
+  const standard = (text: string): Paragraph => ({ id: newId(), text, facts: [], from: [], standard: true });
+  return [
+    standard(company ? `Dear ${company} Recruitment Team,` : "Dear Hiring Manager,"),
+    ...reply.paragraphs.filter((p) => p.text.trim()).map((p) => ({ id: newId(), text: p.text.trim(), facts: p.facts, from: p.from })),
+    standard("Thank you for considering my application."),
+  ];
 }

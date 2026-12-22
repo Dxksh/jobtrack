@@ -1,4 +1,4 @@
-import type { Contact, CvDoc, CvEntry, Line } from "./types.ts";
+import type { Contact, CvDoc, CvEntry, Letter, Line } from "./types.ts";
 
 const SPECIAL: Record<string, string> = {
   "\\": "\\textbackslash{}", "{": "\\{", "}": "\\}", $: "\\$", "&": "\\&", "#": "\\#", _: "\\_", "%": "\\%",
@@ -74,3 +74,31 @@ ${sections.filter(Boolean).join("\n")}
 \\end{document}
 `;
 }
+
+/** A plain letter: contact details on the right, then the job title and the text. */
+export function letterToLatex(contact: Contact, title: string, letter: Letter): string {
+  const links = letterLinks(contact).map((l) => `\\href{${url(l.url)}}{${tex(l.label)}}`);
+  const from = [`\\textbf{${tex(contact.name)}}`, contact.phone && tex(contact.phone), ...links].filter(Boolean).join("\\\\\n");
+  const address = letter.address.split("\n").map(tex).filter(Boolean).join("\\\\\n");
+  const body = [address, `\\textbf{${tex(letter.heading || title)}}`, ...letter.paragraphs.map((p) => tex(p.text)), `Kind regards,\\\\\n${tex(contact.name)}`];
+  return `\\documentclass[11pt,a4paper]{article}
+\\usepackage[left=1in,right=1in,top=0.8in,bottom=0.8in]{geometry}
+\\usepackage[hidelinks]{hyperref}
+\\usepackage[parfill]{parskip}
+\\hypersetup{pdftitle={${tex(contact.name)} Cover Letter}, pdfauthor={${tex(contact.name)}}}
+\\hyphenpenalty=10000
+\\exhyphenpenalty=10000
+\\emergencystretch=6em
+\\pagestyle{empty}
+\\begin{document}
+\\begin{flushright}
+${from}
+\\end{flushright}
+
+${body.filter(Boolean).join("\n\n")}
+\\end{document}
+`;
+}
+
+/** A letter only needs an email address and LinkedIn, not every link on the CV. */
+export const letterLinks = (contact: Contact) => contact.links.filter((l) => /^mailto:|\blinkedin\.com\//i.test(l.url));

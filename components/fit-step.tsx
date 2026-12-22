@@ -1,11 +1,14 @@
 import { answerQuestion, declineQuestion, startCv } from "@/app/actions";
 import type { Entry, Fit, Job, Match, Question, Template } from "@/lib/types";
+import type { VisaView } from "@/lib/visa";
 import { Submit } from "./bits";
+import { VisaCheck } from "./visa-check";
 
 const MATCH: Record<Match, string> = { yes: "You have this", partly: "Partly", unconfirmed: "Not confirmed yet", no: "Gap" };
 
-export function FitStep({ job, fit, questions, entries, templates, hasCv }: {
+export function FitStep({ job, fit, questions, entries, templates, hasCv, visa, visaSetAside }: {
   job: Job; fit: Fit; questions: Question[]; entries: Entry[]; templates: Template[]; hasCv: boolean;
+  visa: VisaView | null; visaSetAside: boolean;
 }) {
   const open = questions.filter((q) => q.status === "open");
   const saved = questions.filter((q) => q.status === "saved").length;
@@ -13,6 +16,7 @@ export function FitStep({ job, fit, questions, entries, templates, hasCv }: {
     <>
       <p className="verdict">{fit.verdict}</p>
       {fit.catch && <p className="notice"><span><b>Check before applying:</b> {fit.catch}</span></p>}
+      {visa && <VisaCheck jobId={job.id} view={visa} setAside={visaSetAside} />}
       <div className="two">
         <section>
           <h2>What they want</h2>

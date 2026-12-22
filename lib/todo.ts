@@ -18,7 +18,7 @@ export function nextStep({ job, openQuestions, hasCv, flagged, pages }: JobState
 
   switch (job.stage) {
     case "To apply":
-      if (job.busy) return make(job.busy === "fit" ? "Checking the fit now" : "Writing your CV now", "Open job", job.busy);
+      if (job.busy) return make({ fit: "Checking the fit now", cv: "Writing your CV now", letter: "Writing your cover letter now" }[job.busy], "Open job", job.busy);
       if (job.error) return make("Something went wrong", "See why", job.fit ? "cv" : "fit");
       if (hasCv && pages > 1) return make("Get your CV onto one page", "Open CV", "cv");
       if (hasCv && flagged) return make(`Check ${count(flagged, "line")} on your CV`, "Open CV", "cv");

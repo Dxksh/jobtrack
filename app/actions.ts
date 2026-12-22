@@ -4,8 +4,11 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { today } from "@/lib/dates";
 import * as db from "@/lib/db";
+import type { Draft } from "@/lib/answers";
+import { refreshRegister, register } from "@/lib/register";
+import type { Sponsor } from "@/lib/sponsors";
 import { KINDS, STAGES, type Kind, type Stage } from "@/lib/types";
-import { changeLine, checkFit, shortenCv, writeCv } from "@/lib/work";
+import { changeLetter, changeLine, changeParagraph, checkFit, shortenCv, writeCv, writeLetter } from "@/lib/work";
 
 const field = (form: FormData, name: string) => String(form.get(name) ?? "").trim();
 const refresh = () => revalidatePath("/", "layout");
@@ -43,6 +46,8 @@ export async function markChased(id: string) {
 
 export async function saveDetails(id: string, form: FormData) {
   const url = field(form, "url");
+  // A register entry he picked belongs to the old company name.
+  if (field(form, "company") !== db.job(id)?.company) db.saveVisaChoice(id, { sponsor: null, noneOfThese: false });
   db.updateJob(id, {
     title: field(form, "title") || "Untitled job",
     company: field(form, "company"),
@@ -73,6 +78,74 @@ export async function answerQuestion(id: string, form: FormData) {
 
 export async function declineQuestion(id: string) {
   db.closeQuestion(id, "no");
+  refresh();
+}
+
+// Visa check
+export async function setVisaAside(jobId: string, setAside: boolean) {
+  db.saveVisaChoice(jobId, { setAside });
+  refresh();
+}
+
+/** Null means none of the suggested names are this company. */
+export async function pickSponsor(jobId: string, picked: Sponsor | null) {
+  const sponsor = picked && (register()?.sponsors.find((s) => s.name === picked.name && s.town === picked.town) ?? null);
+  db.saveVisaChoice(jobId, { sponsor, noneOfThese: !sponsor });
+  refresh();
+}
+
+export async function downloadRegister() {
+  await refreshRegister();
+  refresh();
+}
+
+export async function saveVisa(form: FormData) {
+  const ends = field(form, "ends");
+  db.saveVisa({ name: field(form, "name"), ends: /^\d{4}-\d\d-\d\d$/.test(ends) ? ends : "" });
+  refresh();
+}
+
+// Cover letter
+export async function startLetter(id: string, form: FormData) {
+  writeLetter(id, { whyRole: field(form, "whyRole"), whyCompany: field(form, "whyCompany"), note: field(form, "note") });
+  redirect(`/jobs/${id}?step=letter`);
+}
+
+export async function editParagraph(jobId: string, id: string, text: string) {
+  if (!text.trim()) return;
+  await changeParagraph(jobId, id, (p) => ({ ...p, text: text.trim(), accepted: false }));
+  refresh();
+}
+
+export async function acceptParagraph(jobId: string, id: string) {
+  await changeParagraph(jobId, id, (p) => ({ ...p, accepted: true }));
+  refresh();
+}
+
+export async function removeParagraph(jobId: string, id: string) {
+  await changeParagraph(jobId, id, () => null);
+  refresh();
+}
+
+export async function saveAddress(jobId: string, address: string) {
+  await changeLetter(jobId, () => ({ address: address.trim() }));
+  refresh();
+}
+
+// Saved answers
+export async function addAnswers(drafts: Draft[]) {
+  const list = drafts.map((d) => ({ question: d.question.trim(), answer: d.answer.trim() })).filter((d) => d.question && d.answer);
+  db.addAnswers(list);
+  refresh();
+}
+
+export async function editAnswer(id: string, question: string, answer: string) {
+  if (question.trim() && answer.trim()) db.editAnswer({ id, question: question.trim(), answer: answer.trim() });
+  refresh();
+}
+
+export async function deleteAnswer(id: string) {
+  db.deleteAnswer(id);
   refresh();
 }
 

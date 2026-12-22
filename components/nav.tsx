@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-const PAGES = [["/", "Home"], ["/applications", "Applications"], ["/profile", "Profile"]] as const;
+const PAGES = [["/", "Home"], ["/applications", "Applications"], ["/answers", "Answers"], ["/profile", "Profile"]] as const;
 
 export function Nav() {
   const path = usePathname();

@@ -10,6 +10,10 @@
    }
   ]
  },
+ "visa": {
+  "name": "Graduate visa",
+  "ends": "2028-06-30"
+ },
  "entries": [
   {
    "id": "about",
@@ -439,6 +443,20 @@
      }
     ]
    }
+  }
+ ],
+ "answers": [
+  {
+   "question": "What is your notice period?",
+   "answer": "One month."
+  },
+  {
+   "question": "What are your strengths?",
+   "answer": "I keep things simple and I finish them. At Calder Analytics I took over an import that took 50 minutes, found the slow step and cut it to 12.\n\nI also write things down, so other people can run what I build."
+  },
+  {
+   "question": "Why do you want to work here?",
+   "answer": "I have followed Fieldnote since its first release, and I like that a small team looks after the whole product."
   }
  ]
 }

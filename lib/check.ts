@@ -1,5 +1,5 @@
 import { placedLines, type Placed } from "./cv.ts";
-import type { CvDoc, Fact } from "./types.ts";
+import type { CvDoc, Entry, Fact, Job, Letter, Paragraph } from "./types.ts";
 
 const WORDS = ["two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
 const SCALE: Record<string, number> = { k: 1e3, thousand: 1e3, m: 1e6, million: 1e6 };
@@ -28,13 +28,27 @@ export function namesIn(text: string): string[] {
   for (const raw of text.split(/[\s/]+/)) {
     const word = raw.replace(/^[^A-Za-z0-9.]+|[^A-Za-z0-9+#]+$/g, "");
     const inner = /[A-Z]/.test(word.slice(1));
-    if (word && /[A-Z]/.test(word) && (!sentenceStart || inner)) names.push(word);
+    if (word && /[A-Z]/.test(word) && !/^I(['’]\w+)?$/.test(word) && (!sentenceStart || inner)) names.push(word);
     sentenceStart = /[.!?;:]$/.test(raw) || (sentenceStart && !word);
   }
   return names;
 }
 
 const quoted = (items: string[]) => items.map((i) => `“${i}”`).join(", ");
+
+/** Numbers and names in a claim that its source doesn't have. Names may also come from `allowed`. */
+function unsupported(claim: string, source: string, allowed: string, behind: string): string[] {
+  const problems: string[] = [];
+  const sourceNumbers = numbersIn(source);
+  const newNumbers = [...numbersIn(claim)].filter(([value]) => !sourceNumbers.has(value)).map(([, shown]) => shown);
+  if (newNumbers.length) problems.push(`${quoted(newNumbers)} isn’t in ${behind}.`);
+
+  const words = new Set(`${source} ${allowed}`.split(/[\s/()-]+/).map(nameKey));
+  const has = (name: string) => words.has(nameKey(name)) || name.split("-").every((p) => words.has(nameKey(p)));
+  const newNames = [...new Set(namesIn(claim).filter((n) => !has(n)))];
+  if (newNames.length) problems.push(`${quoted(newNames)} isn’t in ${behind}.`);
+  return problems;
+}
 
 /** Reasons a line can't be traced back to confirmed facts. Empty means it can. */
 export function problemsWith(
@@ -52,15 +66,7 @@ export function problemsWith(
 
   const claim = kind === "entries" && line.label ? `${line.label} . ${line.text}` : line.text;
   const source = known.map((f) => f.text).join(" . ") + (entry ? ` . ${entry.title} . ${entry.org} . ${entry.dates}` : "");
-  const sourceNumbers = numbersIn(source);
-  const newNumbers = [...numbersIn(claim)].filter(([value]) => !sourceNumbers.has(value)).map(([, shown]) => shown);
-  if (newNumbers.length) problems.push(`${quoted(newNumbers)} isn’t in the facts behind this line.`);
-
-  const words = new Set(`${source} ${allowed}`.split(/[\s/()-]+/).map(nameKey));
-  const has = (name: string) => words.has(nameKey(name)) || name.split("-").every((p) => words.has(nameKey(p)));
-  const newNames = [...new Set(namesIn(claim).filter((n) => !has(n)))];
-  if (newNames.length) problems.push(`${quoted(newNames)} isn’t in the facts behind this line.`);
-  return problems;
+  return [...problems, ...unsupported(claim, source, allowed, "the facts behind this line")];
 }
 
 /** Line id to problems, for lines that still need his eye. */
@@ -71,6 +77,39 @@ export function flags(doc: CvDoc, facts: Fact[], allowed = ""): Record<string, s
     if (placed.line.accepted) continue;
     const problems = problemsWith(placed, byId, allowed);
     if (problems.length) out[placed.line.id] = problems;
+  }
+  return out;
+}
+
+const MOTIVE =
+  /\b(passion\w*|excit\w+|enthusias\w+|thrill\w*|fascinat\w+|inspir\w+|admir\w+|eager|keen|drawn to|attract\w*|appeals?|interests? me|interested in|i (?:enjoy|love|value|want)|would (?:love|like) to)\b/i;
+
+function paragraphProblems(p: Paragraph, facts: Map<string, Fact>, entries: Map<string, Entry>, letter: Letter, job: Job): string[] {
+  const cited = p.facts.map((id) => facts.get(id));
+  const known = cited.filter((f) => f !== undefined);
+  const answers = [p.from.includes("role") && letter.whyRole, p.from.includes("company") && letter.whyCompany].filter((a) => a !== false && a !== "");
+  const problems: string[] = [];
+  if (known.length < cited.length) problems.push("A fact behind this paragraph is no longer in your profile.");
+  if (known.some((f) => !f.confirmed)) problems.push("You haven’t confirmed every fact behind this.");
+  if (!known.length && !answers.length && !p.from.includes("posting")) return [...problems, "Nothing in your profile or your answers backs this up."];
+  if (!answers.length && MOTIVE.test(p.text)) problems.push("This gives a reason or feeling that isn’t from your own answers.");
+
+  const headings = known.map((f) => entries.get(f.entryId)).filter((e) => e !== undefined).map((e) => `${e.title} . ${e.org} . ${e.location} . ${e.dates}`);
+  const source = [...known.map((f) => f.text), ...headings, ...answers].join(" . ");
+  // The posting may supply names, such as a team or product, but never a number about him.
+  const allowed = `${job.title} ${job.company} ${job.location} ${job.posting}`;
+  return [...problems, ...unsupported(p.text, source, allowed, "what this paragraph is based on")];
+}
+
+/** Paragraph id to problems, for a cover letter. */
+export function letterFlags(letter: Letter, job: Job, facts: Fact[], entries: Entry[]): Record<string, string[]> {
+  const factById = new Map(facts.map((f) => [f.id, f]));
+  const entryById = new Map(entries.map((e) => [e.id, e]));
+  const out: Record<string, string[]> = {};
+  for (const p of letter.paragraphs) {
+    if (p.accepted || p.standard) continue;
+    const problems = paragraphProblems(p, factById, entryById, letter, job);
+    if (problems.length) out[p.id] = problems;
   }
   return out;
 }

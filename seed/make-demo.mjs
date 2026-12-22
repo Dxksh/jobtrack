@@ -43,4 +43,10 @@ const templates = [
   template("software", "Software", "Engineer with two years of experience building reliable Python systems. BSc Computing graduate with the right to work in the UK.", () => [speed(), imports(), line("Moved the import from an office server to AWS", "cal-aws")]),
 ];
 const contact = { name: "Robin Ashdown", phone: "01632 960123", location: "Leeds, UK", links: [{ label: "robin@example.com", url: "mailto:robin@example.com" }] };
-writeFileSync(new URL("demo.json", import.meta.url), JSON.stringify({ contact, entries, templates }, null, 1) + "\n");
+const visa = { name: "Graduate visa", ends: "2028-06-30" };
+const answers = [
+  { question: "What is your notice period?", answer: "One month." },
+  { question: "What are your strengths?", answer: "I keep things simple and I finish them. At Calder Analytics I took over an import that took 50 minutes, found the slow step and cut it to 12.\n\nI also write things down, so other people can run what I build." },
+  { question: "Why do you want to work here?", answer: "I have followed Fieldnote since its first release, and I like that a small team looks after the whole product." },
+];
+writeFileSync(new URL("demo.json", import.meta.url), JSON.stringify({ contact, visa, entries, templates, answers }, null, 1) + "\n");
