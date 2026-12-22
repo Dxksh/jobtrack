@@ -90,6 +90,7 @@ All optional.
 | `JOBTRACK_MODEL` | Claude model to use. Default: `opus` |
 | `JOBTRACK_DATA` | Folder for the database. Default: `data` |
 | `TECTONIC` | Location of Tectonic, if it isn't on your PATH |
+| `JOBTRACK_BROWSER` | Set in `.env.local`. `Jobtrack.command` brings this browser forward instead of opening a new tab |
 
 ### 5. Test
 
