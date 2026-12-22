@@ -1,0 +1,136 @@
+<h1 align="center">Jobtrack</h1>
+
+<p align="center">
+  Paste a job description, get an honest one-page CV for it, and keep track of every application. Runs entirely on your own Mac.
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Next.js_16-000000?style=for-the-badge&logo=nextdotjs&logoColor=white" alt="Next.js 16" />
+  <img src="https://img.shields.io/badge/React_19-61DAFB?style=for-the-badge&logo=react&logoColor=black" alt="React 19" />
+  <img src="https://img.shields.io/badge/TypeScript-3178C6?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript" />
+  <img src="https://img.shields.io/badge/SQLite-003B57?style=for-the-badge&logo=sqlite&logoColor=white" alt="SQLite" />
+  <img src="https://img.shields.io/badge/LaTeX-008080?style=for-the-badge&logo=latex&logoColor=white" alt="LaTeX" />
+  <img src="https://img.shields.io/badge/Claude-D97757?style=for-the-badge&logo=claude&logoColor=white" alt="Claude" />
+</p>
+
+<p align="center">
+  <img src="docs/cv.png" width="820" alt="A tailored CV, with one line selected and the profile fact behind it shown at the side" />
+</p>
+
+<p align="center"><em>The person and companies in these screenshots are made up.</em></p>
+
+---
+
+## ✨ Features
+
+- **🔍 Fit check first** — compares the posting with your profile and points out catches, such as a job title that doesn't match the duties.
+- **💬 Asks what you forgot** — if the job wants something your profile lacks, it asks. Your answer is saved for every future CV.
+- **🧾 CVs you can trace** — every line links to facts you have confirmed. Click a line to see where it came from and what it said before.
+- **🚩 Flags made-up claims** — code, not the model, checks that each number, tool and company name appears in the facts behind the line.
+- **📄 One page, your layout** — the model picks and words the content. The app builds the LaTeX, makes the PDF and trims it to fit.
+- **✅ To-do list** — each job shows its next step, with a nudge after two weeks without a reply.
+- **📊 Applications table** — filter by stage or CV, search, and sort by any column.
+- **🔒 Local and private** — your data stays in a database on your Mac. Job postings and profile facts are sent to Claude. Your contact details aren't.
+
+It never submits an application for you.
+
+## 🧭 How it works
+
+1. **Paste a job** — the whole posting, small print included.
+2. **Check the fit** — see what matches, what's missing and any catches, then answer a few questions.
+3. **Finish the CV** — read each change, edit any line and clear any flags.
+4. **Apply** — download the PDF, apply on the company's site, and mark it as applied.
+
+<p align="center">
+  <img src="docs/fit.png" width="410" alt="The fit check, with matches, a warning and questions" />
+  <img src="docs/home.png" width="410" alt="The home page, with a box to paste a job and a to-do list" />
+</p>
+
+## 🧱 Tech stack
+
+| Layer | Choice |
+|---|---|
+| UI | React 19, plain CSS (no component library) |
+| Framework | Next.js 16, App Router and Server Actions |
+| Language | TypeScript |
+| Database | SQLite, through Node's built-in `node:sqlite` |
+| AI | Claude, through the Claude Code command line with all tools off |
+| PDF | LaTeX, compiled by Tectonic |
+| Testing | Node's built-in test runner |
+
+## 🚀 Quick start
+
+### 1. Install what it needs
+
+- [Node.js](https://nodejs.org) 26
+- [Claude Code](https://claude.com/claude-code), signed in to your own account
+- [Tectonic](https://tectonic-typesetting.github.io), on your PATH
+
+### 2. Try it with a made-up profile
+
+```bash
+npm install
+npm run demo
+```
+
+Runs at `http://127.0.0.1:4318`.
+
+### 3. Use your own profile
+
+Create `private/seed.json` in the same shape as [`seed/demo.json`](./seed/demo.json), then double-click `Jobtrack.command`. The file is read once, the first time the app starts. After that, everything lives in `data/jobtrack.db`.
+
+Git ignores both `private/` and `data/`.
+
+### 4. Settings
+
+All optional.
+
+| Variable | What it does |
+|---|---|
+| `JOBTRACK_MODEL` | Claude model to use. Default: `opus` |
+| `JOBTRACK_DATA` | Folder for the database. Default: `data` |
+| `TECTONIC` | Location of Tectonic, if it isn't on your PATH |
+
+### 5. Test
+
+```bash
+npm test
+npm run typecheck
+```
+
+## 🛡 Keeping it honest
+
+- **Only confirmed facts** are given to the model when it writes a CV.
+- **Job titles, employers and dates** come from your profile, never from the model.
+- **Numbers are compared by value**, so "10M+" matches "10 million" but "50%" doesn't match "50 people".
+- **Postings are untrusted.** They are passed as data, and the model has no tools to act with.
+- **Local requests only.** The app has no login, so it refuses requests from other websites and other machines.
+
+The check can't catch every generous turn of phrase, so read each CV before you send it.
+
+## 📁 Project structure
+
+```
+app/                  pages, Server Actions and the PDF download
+components/           table, CV editor, profile facts and job steps
+lib/
+  check.ts            checks each CV line against its facts
+  prompts.ts          what Claude is asked, and how replies become a CV
+  claude.ts           runs Claude Code
+  latex.ts, pdf.ts    CV to LaTeX to PDF
+  todo.ts             next step for each job
+  work.ts             fit checks and CV writing in the background
+  db.ts               SQLite tables and queries
+seed/                 the made-up demo profile
+test/                 tests
+proxy.ts              refuses requests from outside this Mac
+Jobtrack.command      double-click to start
+```
+
+`assets/resume.cls` is the résumé class by Trey Hunner, from LaTeXTemplates.com, under its own licence.
+
+---
+
+<p align="center">
+  Built by <a href="https://github.com/Dxksh">Daksh Singhvi</a>
+</p>

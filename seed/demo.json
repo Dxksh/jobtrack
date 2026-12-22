@@ -1,0 +1,444 @@
+{
+ "contact": {
+  "name": "Robin Ashdown",
+  "phone": "01632 960123",
+  "location": "Leeds, UK",
+  "links": [
+   {
+    "label": "robin@example.com",
+    "url": "mailto:robin@example.com"
+   }
+  ]
+ },
+ "entries": [
+  {
+   "id": "about",
+   "kind": "about",
+   "title": "About you",
+   "facts": [
+    {
+     "id": "years",
+     "text": "Two years of experience as a data engineer"
+    },
+    {
+     "id": "work",
+     "text": "Right to work in the UK"
+    }
+   ]
+  },
+  {
+   "id": "calder",
+   "kind": "experience",
+   "title": "Data Engineer",
+   "org": "Calder Analytics",
+   "location": "Leeds, UK",
+   "dates": "Sept 2024 – Present",
+   "facts": [
+    {
+     "id": "cal-import",
+     "text": "Built a nightly Python import that loads 4 million meter readings into PostgreSQL"
+    },
+    {
+     "id": "cal-speed",
+     "text": "Cut the import from 50 minutes to 12 by loading records in batches"
+    },
+    {
+     "id": "cal-checks",
+     "text": "Added checks that stop incomplete data from reaching reports"
+    },
+    {
+     "id": "cal-aws",
+     "text": "Moved the import from an office server to AWS"
+    },
+    {
+     "id": "cal-reports",
+     "text": "Prepared weekly performance reports for clients",
+     "confirmed": false,
+     "note": "How many clients? An older CV says 10."
+    }
+   ]
+  },
+  {
+   "id": "library",
+   "kind": "experience",
+   "title": "IT Support Assistant",
+   "org": "Leeds City Library",
+   "location": "Leeds, UK",
+   "dates": "June 2023 – Aug 2024",
+   "facts": [
+    {
+     "id": "lib-staff",
+     "text": "Supported 40 staff with computers and accounts"
+    },
+    {
+     "id": "lib-guides",
+     "text": "Wrote the guides that new starters still use"
+    }
+   ]
+  },
+  {
+   "id": "trailmap",
+   "kind": "project",
+   "title": "Trailmap",
+   "right": "2025",
+   "facts": [
+    {
+     "id": "tr-what",
+     "text": "Built a walking route planner with TypeScript, React, PostgreSQL and AWS"
+    },
+    {
+     "id": "tr-group",
+     "text": "Used by a local walking group",
+     "confirmed": false,
+     "note": "From your 2025 CV."
+    }
+   ]
+  },
+  {
+   "id": "uni",
+   "kind": "education",
+   "title": "BSc Computing",
+   "org": "University of Leeds",
+   "dates": "2020 – 2023",
+   "facts": [
+    {
+     "id": "uni-grade",
+     "text": "Upper second class honours in BSc Computing"
+    },
+    {
+     "id": "uni-diss",
+     "text": "Dissertation on forecasting energy demand"
+    }
+   ]
+  },
+  {
+   "id": "skills",
+   "kind": "skills",
+   "title": "Skills",
+   "facts": [
+    {
+     "id": "sk",
+     "text": "Python, SQL, TypeScript, React, PostgreSQL, AWS, Docker, Git"
+    },
+    {
+     "id": "sk-excel",
+     "text": "Uses Excel",
+     "confirmed": false,
+     "note": "What level are you?"
+    }
+   ]
+  }
+ ],
+ "templates": [
+  {
+   "id": "data",
+   "name": "Data",
+   "doc": {
+    "sections": [
+     {
+      "id": "summary",
+      "title": "Summary",
+      "kind": "text",
+      "lines": [
+       {
+        "id": "d1",
+        "text": "Data engineer with two years of experience building Python imports and the checks that keep reports accurate. BSc Computing graduate with the right to work in the UK.",
+        "facts": [
+         "years",
+         "uni-grade",
+         "cal-import",
+         "cal-checks",
+         "work"
+        ]
+       }
+      ]
+     },
+     {
+      "id": "experience",
+      "title": "Experience",
+      "kind": "entries",
+      "entries": [
+       {
+        "entryId": "calder",
+        "style": "job",
+        "title": "Data Engineer",
+        "org": "Calder Analytics",
+        "location": "Leeds, UK",
+        "dates": "Sept 2024 – Present",
+        "right": "",
+        "links": [],
+        "lines": [
+         {
+          "id": "d2",
+          "text": "Built a nightly Python import that loads 4 million meter readings into PostgreSQL",
+          "facts": [
+           "cal-import"
+          ]
+         },
+         {
+          "id": "d3",
+          "text": "Cut the import from 50 minutes to 12 by loading records in batches",
+          "facts": [
+           "cal-speed"
+          ]
+         },
+         {
+          "id": "d4",
+          "text": "Added checks that stop incomplete data from reaching reports",
+          "facts": [
+           "cal-checks"
+          ]
+         }
+        ]
+       },
+       {
+        "entryId": "library",
+        "style": "job",
+        "title": "IT Support Assistant",
+        "org": "Leeds City Library",
+        "location": "Leeds, UK",
+        "dates": "June 2023 – Aug 2024",
+        "right": "",
+        "links": [],
+        "lines": [
+         {
+          "id": "d5",
+          "text": "Supported 40 staff and wrote the guides that new starters still use",
+          "facts": [
+           "lib-staff",
+           "lib-guides"
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "projects",
+      "title": "Projects",
+      "kind": "entries",
+      "entries": [
+       {
+        "entryId": "trailmap",
+        "style": "project",
+        "title": "Trailmap",
+        "org": "",
+        "location": "",
+        "dates": "",
+        "right": "2025",
+        "links": [],
+        "lines": [
+         {
+          "id": "d6",
+          "label": "TypeScript, React, PostgreSQL, AWS",
+          "text": "Built a walking route planner.",
+          "facts": [
+           "tr-what"
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "skills",
+      "title": "Skills",
+      "kind": "skills",
+      "lines": [
+       {
+        "id": "d7",
+        "label": "Technical",
+        "text": "Python, SQL, TypeScript, React, PostgreSQL, AWS, Docker, Git",
+        "facts": [
+         "sk"
+        ]
+       }
+      ]
+     },
+     {
+      "id": "education",
+      "title": "Education",
+      "kind": "entries",
+      "entries": [
+       {
+        "entryId": "uni",
+        "style": "education",
+        "title": "BSc Computing",
+        "org": "University of Leeds",
+        "location": "",
+        "dates": "2020 – 2023",
+        "right": "",
+        "links": [],
+        "lines": [
+         {
+          "id": "d8",
+          "text": "Upper second class honours; dissertation on forecasting energy demand",
+          "facts": [
+           "uni-grade",
+           "uni-diss"
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "software",
+   "name": "Software",
+   "doc": {
+    "sections": [
+     {
+      "id": "summary",
+      "title": "Summary",
+      "kind": "text",
+      "lines": [
+       {
+        "id": "d9",
+        "text": "Engineer with two years of experience building reliable Python systems. BSc Computing graduate with the right to work in the UK.",
+        "facts": [
+         "years",
+         "uni-grade",
+         "cal-import",
+         "cal-checks",
+         "work"
+        ]
+       }
+      ]
+     },
+     {
+      "id": "experience",
+      "title": "Experience",
+      "kind": "entries",
+      "entries": [
+       {
+        "entryId": "calder",
+        "style": "job",
+        "title": "Data Engineer",
+        "org": "Calder Analytics",
+        "location": "Leeds, UK",
+        "dates": "Sept 2024 – Present",
+        "right": "",
+        "links": [],
+        "lines": [
+         {
+          "id": "d10",
+          "text": "Cut the import from 50 minutes to 12 by loading records in batches",
+          "facts": [
+           "cal-speed"
+          ]
+         },
+         {
+          "id": "d11",
+          "text": "Built a nightly Python import that loads 4 million meter readings into PostgreSQL",
+          "facts": [
+           "cal-import"
+          ]
+         },
+         {
+          "id": "d12",
+          "text": "Moved the import from an office server to AWS",
+          "facts": [
+           "cal-aws"
+          ]
+         }
+        ]
+       },
+       {
+        "entryId": "library",
+        "style": "job",
+        "title": "IT Support Assistant",
+        "org": "Leeds City Library",
+        "location": "Leeds, UK",
+        "dates": "June 2023 – Aug 2024",
+        "right": "",
+        "links": [],
+        "lines": [
+         {
+          "id": "d13",
+          "text": "Supported 40 staff and wrote the guides that new starters still use",
+          "facts": [
+           "lib-staff",
+           "lib-guides"
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "projects",
+      "title": "Projects",
+      "kind": "entries",
+      "entries": [
+       {
+        "entryId": "trailmap",
+        "style": "project",
+        "title": "Trailmap",
+        "org": "",
+        "location": "",
+        "dates": "",
+        "right": "2025",
+        "links": [],
+        "lines": [
+         {
+          "id": "d14",
+          "label": "TypeScript, React, PostgreSQL, AWS",
+          "text": "Built a walking route planner.",
+          "facts": [
+           "tr-what"
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "skills",
+      "title": "Skills",
+      "kind": "skills",
+      "lines": [
+       {
+        "id": "d15",
+        "label": "Technical",
+        "text": "Python, SQL, TypeScript, React, PostgreSQL, AWS, Docker, Git",
+        "facts": [
+         "sk"
+        ]
+       }
+      ]
+     },
+     {
+      "id": "education",
+      "title": "Education",
+      "kind": "entries",
+      "entries": [
+       {
+        "entryId": "uni",
+        "style": "education",
+        "title": "BSc Computing",
+        "org": "University of Leeds",
+        "location": "",
+        "dates": "2020 – 2023",
+        "right": "",
+        "links": [],
+        "lines": [
+         {
+          "id": "d16",
+          "text": "Upper second class honours; dissertation on forecasting energy demand",
+          "facts": [
+           "uni-grade",
+           "uni-diss"
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

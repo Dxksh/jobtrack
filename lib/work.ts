@@ -1,0 +1,86 @@
+import { askClaude } from "./claude.ts";
+import { mapLines, placedLines } from "./cv.ts";
+import { today } from "./dates.ts";
+import * as db from "./db.ts";
+import { buildPdf } from "./pdf.ts";
+import { buildDoc, cvRequest, fitRequest, shortenRequest, type CvReply, type FitReply, type ShortenReply } from "./prompts.ts";
+import type { CvDoc, Job } from "./types.ts";
+
+const SHORTEN_TRIES = 3;
+
+/** Runs slow work after the page has responded. The page watches `busy` and `error` for the outcome. */
+function inBackground(jobId: string, busy: Exclude<Job["busy"], "">, work: () => Promise<void>) {
+  if (db.job(jobId)?.busy !== "") return;
+  db.updateJob(jobId, { busy, error: "" });
+  work()
+    .then(() => db.updateJob(jobId, { busy: "" }))
+    .catch((e: Error) => {
+      console.error(e);
+      db.updateJob(jobId, { busy: "", error: e.message });
+    });
+}
+
+export function checkFit(jobId: string) {
+  inBackground(jobId, "fit", async () => {
+    const job = db.job(jobId)!;
+    const templates = db.templates();
+    const { system, prompt, schema } = fitRequest(job.posting, db.entries(), db.facts(), templates, today());
+    const r = await askClaude<FitReply>(system, prompt, schema);
+    db.updateJob(jobId, {
+      title: r.title || "Untitled job", company: r.company, location: r.location,
+      closes: /^\d{4}-\d\d-\d\d$/.test(r.closes) ? r.closes : "",
+      fit: { verdict: r.verdict, catch: r.catch, wants: r.wants, templateId: r.template },
+    });
+    db.replaceQuestions(jobId, r.questions.map((q) => ({ text: q.question, hint: q.hint, entryId: q.entry })));
+  });
+}
+
+async function fitToPage(posting: string, start: CvDoc) {
+  const contact = db.contact();
+  let doc = start;
+  let built = await buildPdf(contact, doc);
+  for (let i = 0; i < SHORTEN_TRIES && built.pages > 1; i++) {
+    const { system, prompt, schema } = shortenRequest(posting, doc, built.linesOver);
+    const r = await askClaude<ShortenReply>(system, prompt, schema);
+    const edits = new Map(r.edits.map((e) => [e.id, e.text.trim()]));
+    const onlyLine = new Set(placedLines(doc).filter((p) => p.entry?.style === "job" && p.entry.lines.length === 1).map((p) => p.line.id));
+    doc = mapLines(doc, (l) => {
+      if (r.remove.includes(l.id) && !onlyLine.has(l.id)) return null;
+      const text = edits.get(l.id);
+      return text ? { ...l, text, accepted: false } : l;
+    });
+    built = await buildPdf(contact, doc);
+  }
+  const kept = new Set(placedLines(doc).map((p) => p.line.id));
+  const cut = placedLines(start).filter((p) => p.line.was && !kept.has(p.line.id)).map((p) => p.line.was!);
+  return { doc, pages: built.pages, cut };
+}
+
+export function writeCv(jobId: string, templateId: string, note: string) {
+  inBackground(jobId, "cv", async () => {
+    const job = db.job(jobId)!;
+    const template = db.templates().find((t) => t.id === templateId) ?? db.templates()[0];
+    const entries = db.entries();
+    const { system, prompt, schema } = cvRequest({ posting: job.posting, fit: job.fit, template, entries, facts: db.facts(), note });
+    const { doc, leftOut } = buildDoc(template, entries, await askClaude<CvReply>(system, prompt, schema));
+    const fitted = await fitToPage(job.posting, doc);
+    db.saveCv(jobId, { doc: fitted.doc, pages: fitted.pages, templateId: template.id, leftOut: [...leftOut, ...fitted.cut] });
+  });
+}
+
+export function shortenCv(jobId: string) {
+  inBackground(jobId, "cv", async () => {
+    const cv = db.cv(jobId)!;
+    const fitted = await fitToPage(db.job(jobId)!.posting, cv.doc);
+    db.saveCv(jobId, { ...cv, doc: fitted.doc, pages: fitted.pages, leftOut: [...cv.leftOut, ...fitted.cut] });
+  });
+}
+
+/** Applies his own edit to one line, then recounts the pages. */
+export async function changeLine(jobId: string, lineId: string, change: Parameters<typeof mapLines>[1]) {
+  const cv = db.cv(jobId);
+  if (!cv) return;
+  const doc = mapLines(cv.doc, (l) => (l.id === lineId ? change(l) : l));
+  const { pages } = await buildPdf(db.contact(), doc);
+  db.saveCv(jobId, { ...cv, doc, pages });
+}

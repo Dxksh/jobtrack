@@ -1,0 +1,60 @@
+import { dayAndTime, daysBetween, shortDay } from "./dates.ts";
+import type { Job } from "./types.ts";
+
+export type JobState = { job: Job; openQuestions: number; hasCv: boolean; flagged: number; pages: number };
+export type Todo = { jobId?: string; title: string; detail: string; action: string; href: string; chase?: boolean };
+
+const CHASE_AFTER_DAYS = 14;
+const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+
+/** The one next thing to do for a job, or null when there is nothing. */
+export function nextStep({ job, openQuestions, hasCv, flagged, pages }: JobState, today: string): Todo | null {
+  const name = [job.title || "New job", job.company].filter(Boolean).join(" at ");
+  const closed = job.closes && job.closes < today;
+  const detail = job.closes ? `${name}, ${closed ? "closed" : "closes"} ${shortDay(job.closes)}` : name;
+  const make = (title: string, action: string, step: string, more = detail): Todo => ({
+    jobId: job.id, title, detail: more, action, href: `/jobs/${job.id}?step=${step}`,
+  });
+
+  switch (job.stage) {
+    case "To apply":
+      if (job.busy) return make(job.busy === "fit" ? "Checking the fit now" : "Writing your CV now", "Open job", job.busy);
+      if (job.error) return make("Something went wrong", "See why", job.fit ? "cv" : "fit");
+      if (hasCv && pages > 1) return make("Get your CV onto one page", "Open CV", "cv");
+      if (hasCv && flagged) return make(`Check ${count(flagged, "line")} on your CV`, "Open CV", "cv");
+      if (hasCv) return make("Send your application", "Apply", "apply");
+      if (openQuestions) return make(`Answer ${count(openQuestions, "question")}`, "Answer", "fit");
+      return make("Write your CV", "Open job", "fit");
+    case "Applied": {
+      const since = job.chasedOn || job.appliedOn;
+      if (!since || daysBetween(since, today) < CHASE_AFTER_DAYS) return null;
+      return {
+        ...make(`No reply from ${job.company || "the company"}`, "Open job", "apply",
+          `${job.title}, ${job.chasedOn ? "chased" : "applied"} ${shortDay(since)}`),
+        chase: true,
+      };
+    }
+    case "Interview":
+      if (!job.interviewAt) return make("Add your interview date", "Add date", "apply", name);
+      if (job.interviewAt.slice(0, 10) < today) return make("How did the interview go?", "Update", "apply", name);
+      return make(`Prepare for your interview, ${dayAndTime(job.interviewAt)}`, "Open job", "fit", name);
+    default:
+      return null;
+  }
+}
+
+export function todos(states: JobState[], unconfirmed: number, today: string): Todo[] {
+  const due = (j: Job) => (j.stage === "Interview" ? j.interviewAt : j.closes) || "9999";
+  const list = [...states]
+    .sort((a, b) => due(a.job).localeCompare(due(b.job)) || b.job.createdAt.localeCompare(a.job.createdAt))
+    .map((s) => nextStep(s, today))
+    .filter((t) => t !== null);
+  if (unconfirmed)
+    list.push({
+      title: `Confirm ${count(unconfirmed, "fact")} in your profile`,
+      detail: `${unconfirmed === 1 ? "It" : "They"} can’t go on a CV until you do`,
+      action: "Review",
+      href: "/profile?show=unconfirmed",
+    });
+  return list;
+}

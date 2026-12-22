@@ -1,0 +1,154 @@
+import { randomUUID } from "node:crypto";
+import { chmodSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { today } from "./dates.ts";
+import type { Contact, Cv, Entry, Fact, Job, Question, Seed, Template } from "./types.ts";
+
+export const dataDir = path.resolve(/* turbopackIgnore: true */ process.env.JOBTRACK_DATA ?? "data");
+export const newId = () => randomUUID().slice(0, 8);
+
+const SCHEMA = `
+create table if not exists settings (key text primary key, value text not null);
+create table if not exists entries (id text primary key, position integer not null, kind text not null, title text not null,
+  org text not null, location text not null, dates text not null, right_text text not null, links text not null);
+create table if not exists facts (id text primary key, position integer not null, entry_id text not null references entries(id),
+  text text not null, confirmed integer not null, note text not null);
+create table if not exists templates (id text primary key, position integer not null, name text not null, doc text not null);
+create table if not exists jobs (id text primary key, title text not null, company text not null, location text not null,
+  closes text not null, url text not null, posting text not null, stage text not null, applied_on text not null,
+  interview_at text not null, chased_on text not null, notes text not null, fit text, busy text not null, error text not null,
+  created_at text not null, updated_at text not null);
+create table if not exists questions (id text primary key, position integer not null,
+  job_id text not null references jobs(id) on delete cascade,
+  text text not null, hint text not null, entry_id text not null, status text not null);
+create table if not exists cvs (job_id text primary key references jobs(id) on delete cascade, template_id text not null,
+  doc text not null, pages integer not null, left_out text not null, updated_at text not null);
+`;
+
+function open(): DatabaseSync {
+  mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+  const file = path.join(dataDir, "jobtrack.db");
+  const db = new DatabaseSync(file);
+  chmodSync(file, 0o600);
+  db.exec("pragma journal_mode = wal; pragma foreign_keys = on; pragma busy_timeout = 3000;");
+  db.exec(SCHEMA);
+  if (!db.prepare("select 1 from templates").get()) seed(db);
+  // Work that was running when the app last closed will never finish.
+  db.prepare("update jobs set busy = '', error = 'The app closed before this finished. Try again.' where busy <> ''").run();
+  return db;
+}
+
+function seed(db: DatabaseSync) {
+  const own = path.resolve("private/seed.json");
+  const file = !process.env.JOBTRACK_DEMO && existsSync(own) ? own : path.resolve("seed/demo.json");
+  const data: Seed = JSON.parse(readFileSync(file, "utf8"));
+  db.exec("begin");
+  try {
+    db.prepare("insert into settings values ('contact', ?)").run(JSON.stringify(data.contact));
+    let n = 0;
+    data.entries.forEach((e, i) => {
+      db.prepare("insert into entries values (?,?,?,?,?,?,?,?,?)").run(
+        e.id, i, e.kind, e.title, e.org ?? "", e.location ?? "", e.dates ?? "", e.right ?? "", JSON.stringify(e.links ?? []));
+      for (const f of e.facts)
+        db.prepare("insert into facts values (?,?,?,?,?,?)").run(f.id, n++, e.id, f.text, f.confirmed === false ? 0 : 1, f.note ?? "");
+    });
+    data.templates.forEach((t, i) =>
+      db.prepare("insert into templates values (?,?,?,?)").run(t.id, i, t.name, JSON.stringify(t.doc)));
+    db.exec("commit");
+  } catch (e) {
+    db.exec("rollback");
+    throw e;
+  }
+}
+
+// Kept on globalThis so a code reload in development doesn't open a second connection.
+const store = globalThis as typeof globalThis & { jobtrackDb?: DatabaseSync };
+const db = () => (store.jobtrackDb ??= open());
+
+type Row = Record<string, string | number | null>;
+const all = (sql: string, ...args: (string | number)[]) => db().prepare(sql).all(...args) as Row[];
+const get = (sql: string, ...args: (string | number)[]) => db().prepare(sql).get(...args) as Row | undefined;
+const run = (sql: string, ...args: (string | number | null)[]) => db().prepare(sql).run(...args);
+const json = <T>(v: string | number | null) => JSON.parse(String(v)) as T;
+
+// Profile
+export const contact = () => json<Contact>(get("select value from settings where key = 'contact'")!.value);
+export const saveContact = (c: Contact) => run("update settings set value = ? where key = 'contact'", JSON.stringify(c));
+
+export const entries = (): Entry[] =>
+  all("select * from entries order by position").map((r) => ({
+    id: String(r.id), kind: r.kind as Entry["kind"], title: String(r.title), org: String(r.org), location: String(r.location),
+    dates: String(r.dates), right: String(r.right_text), links: json(r.links),
+  }));
+export function addEntry(e: Omit<Entry, "id" | "right" | "links">): string {
+  const id = newId();
+  run("insert into entries select ?, coalesce(max(position), 0) + 1, ?, ?, ?, ?, ?, '', '[]' from entries", id, e.kind, e.title, e.org, e.location, e.dates);
+  return id;
+}
+
+export const facts = (): Fact[] =>
+  all("select * from facts order by position").map((r) => ({
+    id: String(r.id), entryId: String(r.entry_id), text: String(r.text), confirmed: r.confirmed === 1, note: String(r.note),
+  }));
+export function addFact(entryId: string, text: string, confirmed = true): void {
+  run("insert into facts select ?, coalesce(max(position), 0) + 1, ?, ?, ?, '' from facts", newId(), entryId, text, confirmed ? 1 : 0);
+}
+export const confirmFact = (id: string, yes: boolean) => run("update facts set confirmed = ? where id = ?", yes ? 1 : 0, id);
+export const editFact = (id: string, text: string) => run("update facts set text = ? where id = ?", text, id);
+export const deleteFact = (id: string) => run("delete from facts where id = ?", id);
+
+export const templates = (): Template[] =>
+  all("select * from templates order by position").map((r) => ({ id: String(r.id), name: String(r.name), doc: json(r.doc) }));
+
+// Jobs
+const COLUMNS = {
+  title: "title", company: "company", location: "location", closes: "closes", url: "url", stage: "stage",
+  appliedOn: "applied_on", interviewAt: "interview_at", chasedOn: "chased_on", notes: "notes", busy: "busy", error: "error", fit: "fit",
+} as const;
+const toJob = (r: Row): Job => ({
+  id: String(r.id), title: String(r.title), company: String(r.company), location: String(r.location), closes: String(r.closes),
+  url: String(r.url), posting: String(r.posting), stage: r.stage as Job["stage"], appliedOn: String(r.applied_on),
+  interviewAt: String(r.interview_at), chasedOn: String(r.chased_on), notes: String(r.notes), fit: r.fit ? json(r.fit) : null,
+  busy: r.busy as Job["busy"], error: String(r.error), createdAt: String(r.created_at), updatedAt: String(r.updated_at),
+});
+export const jobs = () => all("select * from jobs order by created_at desc").map(toJob);
+export const job = (id: string) => {
+  const r = get("select * from jobs where id = ?", id);
+  return r ? toJob(r) : null;
+};
+export function addJob(posting: string): string {
+  const id = newId();
+  const now = new Date().toISOString();
+  run("insert into jobs values (?, '', '', '', '', '', ?, 'To apply', '', '', '', '', null, '', '', ?, ?)", id, posting, now, today());
+  return id;
+}
+export function updateJob(id: string, changes: Partial<Pick<Job, keyof typeof COLUMNS>>): void {
+  const keys = Object.keys(changes) as (keyof typeof COLUMNS)[];
+  const values = keys.map((k) => (k === "fit" ? JSON.stringify(changes.fit) : String(changes[k])));
+  run(`update jobs set ${keys.map((k) => `${COLUMNS[k]} = ?`).join(", ")}, updated_at = ? where id = ?`, ...values, today(), id);
+}
+export const deleteJob = (id: string) => run("delete from jobs where id = ?", id);
+
+export const questions = (jobId?: string): Question[] =>
+  (jobId ? all("select * from questions where job_id = ? order by position", jobId) : all("select * from questions order by position")).map((r) => ({
+    id: String(r.id), jobId: String(r.job_id), text: String(r.text), hint: String(r.hint), entryId: String(r.entry_id),
+    status: r.status as Question["status"],
+  }));
+export function replaceQuestions(jobId: string, list: { text: string; hint: string; entryId: string }[]): void {
+  run("delete from questions where job_id = ?", jobId);
+  list.forEach((q, i) => run("insert into questions values (?,?,?,?,?,?,'open')", newId(), i, jobId, q.text, q.hint, q.entryId));
+}
+export const closeQuestion = (id: string, status: "saved" | "no") => run("update questions set status = ? where id = ?", status, id);
+
+const toCv = (r: Row): Cv => ({
+  templateId: String(r.template_id), doc: json(r.doc), pages: Number(r.pages), leftOut: json(r.left_out), updatedAt: String(r.updated_at),
+});
+export const cv = (jobId: string) => {
+  const r = get("select * from cvs where job_id = ?", jobId);
+  return r ? toCv(r) : null;
+};
+export const cvs = () => new Map(all("select * from cvs").map((r) => [String(r.job_id), toCv(r)]));
+export function saveCv(jobId: string, c: Omit<Cv, "updatedAt">): void {
+  run("insert or replace into cvs values (?,?,?,?,?,?)", jobId, c.templateId, JSON.stringify(c.doc), c.pages, JSON.stringify(c.leftOut), new Date().toISOString());
+}
