@@ -3,18 +3,28 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { addPosting, retryFit, startCv } from "@/app/actions";
-import { ApplyStep } from "@/components/apply-step";
+import { AnswerList } from "@/components/answers";
 import { Submit, Watch } from "@/components/bits";
 import { CvEditor } from "@/components/cv-editor";
+import { Details } from "@/components/details";
 import { FitStep } from "@/components/fit-step";
+import { NextStep, StagePicker } from "@/components/job-head";
 import { LetterEditor, LetterForm } from "@/components/letter";
-import { replyFlags } from "@/lib/check";
+import { Prepare } from "@/components/prepare";
+import { Questions } from "@/components/questions";
+import { prepFlags, replyFlags } from "@/lib/check";
 import { day, today } from "@/lib/dates";
 import * as db from "@/lib/db";
 import { cvFlags, letterState, visaCheck } from "@/lib/overview";
+import { drafted } from "@/lib/prep";
 import { saveFolder } from "@/lib/save";
+import { nextStep } from "@/lib/todo";
+import type { Stage } from "@/lib/types";
 
-const STEPS = [["fit", "1. Check the fit"], ["cv", "2. Finish the CV"], ["apply", "3. Apply"]] as const;
+const TABS = [["fit", "Fit"], ["cv", "CV"], ["letter", "Cover letter"], ["questions", "Questions"], ["prepare", "Prepare"], ["details", "Details"]] as const;
+type Tab = (typeof TABS)[number][0];
+/** Where a job opens, unless a link asks for a tab. */
+const OPENS_ON: Record<Exclude<Stage, "To apply">, Tab> = { Applied: "details", Assessment: "prepare", Interview: "prepare", Offer: "details", Rejected: "details" };
 
 export async function generateMetadata({ params }: PageProps<"/jobs/[id]">): Promise<Metadata> {
   return { title: db.job((await params).id)?.title || "New job" };
@@ -23,13 +33,16 @@ export async function generateMetadata({ params }: PageProps<"/jobs/[id]">): Pro
 export default async function JobPage({ params, searchParams }: PageProps<"/jobs/[id]">) {
   const job = db.job((await params).id);
   if (!job) notFound();
-  const { step: asked, again } = await searchParams;
+  const { tab: asked, again } = await searchParams;
   const cv = db.cv(job.id);
   const facts = db.facts();
   const flagged = cv ? cvFlags(job, cv, facts) : {};
   const written = letterState(job);
-  // The letter is optional, so it opens from step 3 instead of having a step of its own.
-  const step = asked === "letter" ? "letter" : STEPS.find(([id]) => id === asked)?.[0] ?? (job.stage !== "To apply" ? "apply" : cv ? "cv" : "fit");
+  const tab: Tab = TABS.find(([id]) => id === asked)?.[0] ?? (job.stage !== "To apply" ? OPENS_ON[job.stage] : cv ? "cv" : "fit");
+  const entries = db.entries();
+  const questions = db.questions(job.id);
+  const preps = db.preps(job.id);
+  const todo = nextStep({ job, hasCv: !!cv, pages: cv?.pages ?? 0, flagged: Object.keys(flagged).length, openQuestions: questions.filter((q) => q.status === "open").length }, today());
   const replies = db.replies(job.id);
   const templates = db.templates();
   const folder = path.basename(saveFolder() ?? "");
@@ -38,35 +51,39 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
 
   return (
     <>
-      {(job.busy || replies.some((r) => r.writing)) && <Watch />}
-      <h1>{job.title || "New job"}</h1>
-      <p className="sub">{[place && `${place}.`, closes].filter(Boolean).join(" ")}</p>
-      <nav className="steps" aria-label="Steps">
-        {STEPS.map(([id, label]) => (
-          <Link key={id} href={`/jobs/${job.id}?step=${id}`} aria-current={id === (step === "letter" ? "apply" : step) ? "step" : undefined}>{label}</Link>
-        ))}
+      {(job.busy || replies.some((r) => r.writing) || preps.some((p) => p.writing)) && <Watch />}
+      <div className="jobhead">
+        <div>
+          <h1>{job.title || "New job"}</h1>
+          <p className="sub">{[place && `${place}.`, closes].filter(Boolean).join(" ")}</p>
+        </div>
+        <StagePicker job={job} />
+      </div>
+      <NextStep job={job} step={todo} tab={tab} />
+      <nav className="tabs" aria-label="Job">
+        {TABS.map(([id, label]) => <Link key={id} href={`/jobs/${job.id}?tab=${id}`} aria-current={id === tab ? "page" : undefined}>{label}</Link>)}
       </nav>
 
-      {job.error && step !== "apply" && (
+      {job.error && (tab === "fit" || tab === "cv" || tab === "letter") && (
         <div className="notice" role="alert">
           <p>{job.error}</p>
           {!job.fit && <form action={retryFit.bind(null, job.id)}><Submit className="plain">Try again</Submit></form>}
         </div>
       )}
 
-      {step === "fit" && (
+      {tab === "fit" && (
         job.busy === "fit" ? <Working title="Reading the posting" detail="Claude is comparing it with your profile. This can take a minute." />
-        : job.fit ? <FitStep job={job} fit={job.fit} questions={db.questions(job.id)} entries={db.entries()} templates={templates} hasCv={!!cv}
+        : job.fit ? <FitStep job={job} fit={job.fit} questions={questions} entries={entries} templates={templates} hasCv={!!cv}
             visa={visaCheck(job)} visaSetAside={db.visaChoice(job.id).setAside} />
         : job.posting ? <Posting text={job.posting} />
         : <PastePosting id={job.id} url={job.url} />
       )}
 
-      {step === "cv" && (
+      {tab === "cv" && (
         job.busy === "cv" ? <Working title="Writing your CV" detail="Claude writes it, then the app makes the PDF and trims it to one page. This can take a couple of minutes." />
         : cv ? (
           <CvEditor
-            jobId={job.id} cv={cv} flags={flagged} facts={facts} contact={db.contact()} templates={templates}
+            jobId={job.id} cv={cv} flags={flagged} facts={facts} contact={db.contact()} templates={templates} folder={folder}
           />
         ) : (
           <div className="narrow">
@@ -83,23 +100,28 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
         )
       )}
 
-      {step === "letter" && (
-        <>
-          <p className="back"><Link href={`/jobs/${job.id}?step=apply`}>Back to Apply</Link></p>
-          {job.busy === "letter" ? <Working title="Writing your cover letter" detail="Claude writes it, then the app makes the PDF. This can take a minute." />
-            : written && !again ? <LetterEditor job={job} letter={written.letter} flags={written.flags} facts={facts} contact={db.contact()} folder={folder} />
-            : <LetterForm job={job} letter={written?.letter ?? null} />}
-        </>
+      {tab === "letter" && (
+        job.busy === "letter" ? <Working title="Writing your cover letter" detail="Claude writes it, then the app makes the PDF. This can take a minute." />
+        : written && !again ? <LetterEditor job={job} letter={written.letter} flags={written.flags} facts={facts} contact={db.contact()} folder={folder} />
+        : <LetterForm job={job} letter={written?.letter ?? null} />
       )}
 
-      {step === "apply" && (
-        <ApplyStep
-          job={job} hasCv={!!cv} flagged={Object.keys(flagged).length} pages={cv?.pages ?? 0}
-          letter={written && { pages: written.letter.pages, flagged: Object.keys(written.flags).length }}
-          answers={db.answers()} companies={db.jobs().map((j) => j.company)} folder={folder}
-          replies={replies.map((r) => ({ reply: r, problems: replyFlags(r, job, facts, db.entries()) }))} facts={facts}
-        />
+      {tab === "questions" && (
+        <div className="two">
+          <section>
+            <h2>On the application form</h2>
+            <Questions jobId={job.id} replies={replies.map((r) => ({ reply: r, problems: replyFlags(r, job, facts, entries) }))} facts={facts} answers={db.answers()} />
+          </section>
+          <section>
+            <h2>Saved answers</h2>
+            <AnswerList answers={db.answers()} companies={db.jobs().map((j) => j.company)} company={job.company} />
+          </section>
+        </div>
       )}
+
+      {tab === "prepare" && <Prepare jobId={job.id} items={preps.map((p) => ({ prep: p, problems: drafted(p) ? prepFlags(p, job, facts, entries) : [] }))} facts={facts} />}
+
+      {tab === "details" && <Details job={job} />}
     </>
   );
 }

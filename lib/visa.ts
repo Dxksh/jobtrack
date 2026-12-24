@@ -55,7 +55,7 @@ export function visaView(a: {
   if (sponsorship === "offers") return { say: "They offer sponsorship.", quote };
 
   const still = `You can still work here until ${until}.`;
-  if (!a.company) return { say: "The posting doesn’t mention sponsorship or name the company.", detail: `${still} Add the company in step 3 to check it.`, setAside: ASIDE };
+  if (!a.company) return { say: "The posting doesn’t mention sponsorship or name the company.", detail: `${still} Add the company in Details to check it.`, setAside: ASIDE };
   if (!a.register) return { say: "The posting doesn’t mention sponsorship, and the sponsor register hasn’t been downloaded yet.", detail: still, setAside: ASIDE, next: "download" };
   const copy = `Register copy from ${day(a.register.date)}.`;
   const found = a.choice.sponsor ?? a.register.match;

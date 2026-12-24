@@ -87,6 +87,26 @@ export type Reply = {
   writing: boolean;
   error: string;
 };
+/** Notes to speak from for one interview or video question. */
+export type Prep = {
+  id: string;
+  jobId: string;
+  /** Empty while Claude is choosing likely questions. */
+  question: string;
+  /** What in the posting makes it likely, for a question Claude suggested. */
+  why: string;
+  suggested: boolean;
+  open: string;
+  points: string[];
+  followUp: string;
+  /** One question to him about something only he knows, or empty. */
+  ask: string;
+  notes: string;
+  facts: string[];
+  accepted: boolean;
+  writing: boolean;
+  error: string;
+};
 export type Answer = { id: string; question: string; answer: string };
 
 export type Visa = { name: string; ends: string };

@@ -7,10 +7,11 @@ import { placedLines } from "@/lib/cv";
 import { changeSummary, compareWords, lineChange } from "@/lib/diff";
 import type { Contact, Cv, CvEntry, Fact, Line, Template } from "@/lib/types";
 import { Submit } from "./bits";
+import { SavePdf } from "./save-pdf";
 
-type Props = { jobId: string; cv: Cv; flags: Record<string, string[]>; facts: Fact[]; contact: Contact; templates: Template[] };
+type Props = { jobId: string; cv: Cv; flags: Record<string, string[]>; facts: Fact[]; contact: Contact; templates: Template[]; folder: string };
 
-export function CvEditor({ jobId, cv, flags, facts, contact, templates }: Props) {
+export function CvEditor({ jobId, cv, flags, facts, contact, templates, folder }: Props) {
   const lines = placedLines(cv.doc).map((p) => p.line);
   const flagged = lines.filter((l) => flags[l.id]);
   const [picked, setPicked] = useState(flagged[0]?.id ?? lines[0]?.id);
@@ -55,7 +56,8 @@ export function CvEditor({ jobId, cv, flags, facts, contact, templates }: Props)
           <div className="row">
             {cv.pages > 1
               ? <form action={shorten.bind(null, jobId)}><Submit>Shorten to one page</Submit></form>
-              : <Link className="primary" href={`/jobs/${jobId}?step=apply`}>Continue to apply</Link>}
+              : <SavePdf jobId={jobId} kind="cv" folder={folder} className="primary" anyway={flagged.length > 0} />}
+            {cv.pages > 1 && <SavePdf jobId={jobId} kind="cv" folder={folder} className="plain" anyway />}
             <button type="button" className="plain" aria-expanded={rewriting} onClick={() => setRewriting(!rewriting)}>Rewrite</button>
           </div>
           {rewriting && (

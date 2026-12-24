@@ -22,7 +22,7 @@ export function LetterForm({ job, letter }: { job: Job; letter: Letter | null })
       {job.busy ? <p className="sub">Claude is still working on this job. You can write the letter once that finishes.</p> : (
         <div className="row">
           <Submit>{letter ? "Write it again" : "Write my letter"}</Submit>
-          {letter && <Link href={`/jobs/${job.id}?step=letter`}>Keep the letter I have</Link>}
+          {letter && <Link href={`/jobs/${job.id}?tab=letter`}>Keep the letter I have</Link>}
         </div>
       )}
     </form>
@@ -57,13 +57,13 @@ export function LetterEditor({ job, letter, flags, facts, contact, folder }: {
           </p>
           <div className="row">
             <SavePdf jobId={job.id} kind="letter" folder={folder} className="primary" anyway={flagged.length > 0 || letter.pages > 1} />
-            <Link className="plain" href={`/jobs/${job.id}?step=letter&again=1`}>Rewrite</Link>
+            <Link className="plain" href={`/jobs/${job.id}?tab=letter&again=1`}>Rewrite</Link>
           </div>
         </section>
         {missing && (
           <section>
             <p>You didn’t say why you want {missing}, so the letter doesn’t either.</p>
-            <p><Link href={`/jobs/${job.id}?step=letter&again=1`}>Add a reason</Link></p>
+            <p><Link href={`/jobs/${job.id}?tab=letter&again=1`}>Add a reason</Link></p>
           </section>
         )}
         {paragraph

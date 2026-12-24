@@ -9,9 +9,10 @@ import type { Draft } from "@/lib/answers";
 import { asLink } from "@/lib/posting";
 import { refreshRegister, register } from "@/lib/register";
 import { reveal, saveFolder, saveNew } from "@/lib/save";
+import { splitQuestions } from "@/lib/prep";
 import type { Sponsor } from "@/lib/sponsors";
 import { KINDS, STAGES, type Kind, type Stage } from "@/lib/types";
-import { changeLetter, changeLine, changeParagraph, checkFit, shortenCv, shortenReply, writeCv, writeLetter, writeReply } from "@/lib/work";
+import { changeLetter, changeLine, changeParagraph, checkFit, draftPreps, shortenCv, shortenReply, suggestPreps, writeCv, writeLetter, writeReply } from "@/lib/work";
 
 const field = (form: FormData, name: string) => String(form.get(name) ?? "").trim();
 const refresh = () => revalidatePath("/", "layout");
@@ -23,7 +24,7 @@ export async function addJob(form: FormData) {
   const link = asLink(posting);
   const id = link ? db.addJob("", link) : db.addJob(posting);
   checkFit(id);
-  redirect(`/jobs/${id}?step=fit`);
+  redirect(`/jobs/${id}?tab=fit`);
 }
 
 /** For a link the app couldn't read: he pastes the description and the link stays on the job. */
@@ -57,6 +58,19 @@ export async function markChased(id: string) {
   refresh();
 }
 
+/** The date shown with the next step: when an assessment is due, or when an interview is. */
+export async function setDate(id: string, which: "assessBy" | "interviewAt", value: string) {
+  if (which === "interviewAt") {
+    if (value === "" || /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(value)) db.updateJob(id, { interviewAt: value });
+  } else if (value === "" || /^\d{4}-\d\d-\d\d$/.test(value)) db.updateJob(id, { assessBy: value });
+  refresh();
+}
+
+export async function anotherAssessment(id: string) {
+  db.updateJob(id, { assessBy: "", assessedOn: "" });
+  refresh();
+}
+
 export async function markAssessed(id: string) {
   db.updateJob(id, { assessedOn: today() });
   refresh();
@@ -80,7 +94,6 @@ export async function showSaved(file: string) {
 }
 
 export async function saveDetails(id: string, form: FormData) {
-  const assessBy = field(form, "assessBy");
   const url = field(form, "url");
   // A register entry he picked belongs to the old company name.
   if (field(form, "company") !== db.job(id)?.company) db.saveVisaChoice(id, { sponsor: null, noneOfThese: false });
@@ -90,10 +103,6 @@ export async function saveDetails(id: string, form: FormData) {
     closes: field(form, "closes"),
     url: /^https?:\/\//i.test(url) ? url : url && !url.includes(":") ? `https://${url}` : "",
     appliedOn: field(form, "appliedOn"),
-    interviewAt: field(form, "interviewAt"),
-    assessBy,
-    // A new deadline means there is another assessment to do.
-    ...(assessBy && assessBy !== db.job(id)?.assessBy ? { assessedOn: "" } : {}),
     notes: field(form, "notes"),
   });
   refresh();
@@ -147,7 +156,7 @@ export async function saveVisa(form: FormData) {
 // Cover letter
 export async function startLetter(id: string, form: FormData) {
   writeLetter(id, { whyRole: field(form, "whyRole"), whyCompany: field(form, "whyCompany"), note: field(form, "note") });
-  redirect(`/jobs/${id}?step=letter`);
+  redirect(`/jobs/${id}?tab=letter`);
 }
 
 export async function editParagraph(jobId: string, id: string, text: string) {
@@ -216,6 +225,49 @@ export async function deleteReply(id: string) {
   refresh();
 }
 
+// Interview questions
+export async function addPreps(jobId: string, form: FormData) {
+  const have = db.preps(jobId).map((p) => p.question);
+  const questions = splitQuestions(field(form, "questions")).filter((q) => !have.includes(q));
+  if (!questions.length || !db.job(jobId)) return;
+  draftPreps(jobId, db.addPreps(jobId, questions.map((question) => ({ question }))));
+  refresh();
+}
+
+export async function suggestQuestions(jobId: string) {
+  if (!db.job(jobId) || db.preps(jobId).some((p) => p.question === "" && p.writing)) return;
+  for (const p of db.preps(jobId)) if (p.question === "") db.deletePrep(p.id);
+  suggestPreps(jobId, db.addPreps(jobId, [{ suggested: true }])[0]);
+  refresh();
+}
+
+export async function improvePrep(id: string, notes: string) {
+  const p = db.prep(id);
+  if (!p || p.writing) return;
+  if (p.question === "") suggestPreps(p.jobId, id);
+  else {
+    db.updatePrep(id, { notes: notes.trim() });
+    draftPreps(p.jobId, [id]);
+  }
+  refresh();
+}
+
+export async function editPrep(id: string, open: string, points: string) {
+  const list = points.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if ((open.trim() || list.length) && db.prep(id)?.writing === false) db.updatePrep(id, { open: open.trim(), points: list, accepted: false });
+  refresh();
+}
+
+export async function acceptPrep(id: string) {
+  db.updatePrep(id, { accepted: true });
+  refresh();
+}
+
+export async function deletePrep(id: string) {
+  db.deletePrep(id);
+  refresh();
+}
+
 // Saved answers
 export async function addAnswers(drafts: Draft[]) {
   const list = drafts.map((d) => ({ question: d.question.trim(), answer: d.answer.trim() })).filter((d) => d.question && d.answer);
@@ -236,7 +288,7 @@ export async function deleteAnswer(id: string) {
 // CV
 export async function startCv(id: string, form: FormData) {
   writeCv(id, field(form, "templateId"), field(form, "note"));
-  redirect(`/jobs/${id}?step=cv`);
+  redirect(`/jobs/${id}?tab=cv`);
 }
 
 export async function shorten(id: string) {

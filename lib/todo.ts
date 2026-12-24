@@ -12,8 +12,8 @@ export function nextStep({ job, openQuestions, hasCv, flagged, pages }: JobState
   const name = [job.title || "New job", job.company].filter(Boolean).join(" at ");
   const closed = job.closes && job.closes < today;
   const detail = job.closes ? `${name}, ${closed ? "closed" : "closes"} ${shortDay(job.closes)}` : name;
-  const make = (title: string, action: string, step: string, more = detail): Todo => ({
-    jobId: job.id, title, detail: more, action, href: `/jobs/${job.id}?step=${step}`,
+  const make = (title: string, action: string, tab: string, more = detail): Todo => ({
+    jobId: job.id, title, detail: more, action, href: `/jobs/${job.id}?tab=${tab}`,
   });
 
   switch (job.stage) {
@@ -22,14 +22,14 @@ export function nextStep({ job, openQuestions, hasCv, flagged, pages }: JobState
       if (job.error) return make("Something went wrong", "See why", job.fit ? "cv" : "fit");
       if (hasCv && pages > 1) return make("Get your CV onto one page", "Open CV", "cv");
       if (hasCv && flagged) return make(`Check ${count(flagged, "line")} on your CV`, "Open CV", "cv");
-      if (hasCv) return make("Send your application", "Apply", "apply");
+      if (hasCv) return make("Send your application", "Apply", "cv");
       if (openQuestions) return make(`Answer ${count(openQuestions, "question")}`, "Answer", "fit");
       return make("Write your CV", "Open job", "fit");
     case "Applied": {
       const since = job.chasedOn || job.appliedOn;
       if (!since || daysBetween(since, today) < CHASE_AFTER_DAYS) return null;
       return {
-        ...make(`No reply from ${job.company || "the company"}`, "Open job", "apply",
+        ...make(`No reply from ${job.company || "the company"}`, "Open job", "details",
           `${job.title}, ${job.chasedOn ? "chased" : "applied"} ${shortDay(since)}`),
         done: "chased",
       };
@@ -38,20 +38,20 @@ export function nextStep({ job, openQuestions, hasCv, flagged, pages }: JobState
       if (!job.assessedOn) {
         const late = job.assessBy && job.assessBy < today;
         const title = late ? "Did you do the assessment?" : `Do your assessment${job.assessBy ? ` by ${weekday(job.assessBy)}` : ""}`;
-        return { ...make(title, "Open job", "apply", late ? `${name}, due ${shortDay(job.assessBy)}` : name), done: "assessed" };
+        return { ...make(title, "Prepare", "prepare", late ? `${name}, due ${shortDay(job.assessBy)}` : name), done: "assessed" };
       }
       const since = job.chasedOn > job.assessedOn ? job.chasedOn : job.assessedOn;
       if (daysBetween(since, today) < CHASE_AFTER_DAYS) return null;
       return {
-        ...make(`No reply from ${job.company || "the company"}`, "Open job", "apply",
+        ...make(`No reply from ${job.company || "the company"}`, "Open job", "details",
           `${job.title}, ${since === job.assessedOn ? "assessment done" : "chased"} ${shortDay(since)}`),
         done: "chased",
       };
     }
     case "Interview":
-      if (!job.interviewAt) return make("Add your interview date", "Add date", "apply", name);
-      if (job.interviewAt.slice(0, 10) < today) return make("How did the interview go?", "Update", "apply", name);
-      return make(`Prepare for your interview, ${dayAndTime(job.interviewAt)}`, "Open job", "fit", name);
+      if (!job.interviewAt) return make("Add your interview date", "Add date", "prepare", name);
+      if (job.interviewAt.slice(0, 10) < today) return make("How did the interview go?", "Update", "prepare", name);
+      return make(`Prepare for your interview, ${dayAndTime(job.interviewAt)}`, "Prepare", "prepare", name);
     default:
       return null;
   }

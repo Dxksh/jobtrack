@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/cv.png" width="820" alt="A tailored CV, with one line selected and the profile fact behind it shown at the side" />
+  <img src="docs/cv.png" width="820" alt="A tailored CV with its changes marked, and the old wording of one line shown at the side" />
 </p>
 
 <p align="center"><em>The person and companies in these screenshots are made up.</em></p>
@@ -31,6 +31,7 @@
 - **📄 One page, your layout** — the model picks and words the content. The app builds the LaTeX, makes the PDF and trims it to fit.
 - **✉️ Cover letters** — asks why you want the role and the company, and uses only your answers. Each paragraph shows what it is based on, and invented reasons are flagged.
 - **❓ Application questions** — paste a question from the form, with its word or character limit. It answers from your confirmed facts and your notes, asks you for anything only you know, and rewrites phrases that sound machine-written.
+- **🎤 Interview and HireVue prep** — paste questions or let it suggest likely ones, and get short notes to speak from. Then practise against a timer.
 - **📋 Saved answers** — keep answers to questions that keep coming up. Paste several at once, copy them while you apply, and get a warning if one names a different company.
 - **✅ To-do list** — each job shows its next step, with assessment deadlines and a nudge after two weeks without a reply.
 - **📊 Applications table** — filter by stage or CV, search, and sort by any column.
@@ -43,12 +44,14 @@ It never submits an application for you.
 1. **Paste a job** — a link, or the whole posting with its small print. Some sites don't let apps read their pages. If that happens, the link is kept and you paste the description.
 2. **Check the fit** — see what matches, what's missing and any catches, then answer a few questions.
 3. **Finish the CV** — read each change, edit any line and clear any flags.
-4. **Apply** — download the CV, add a cover letter if they want one, copy your saved answers, apply on the company's site, and mark it as applied.
+4. **Apply** — save the CV, add a cover letter if they want one, answer the form's questions, apply on the company's site, and mark it as applied.
+5. **Prepare** — draft notes for a video assessment or interview, and practise out loud.
 
 <p align="center">
   <img src="docs/fit.png" width="410" alt="The fit check, with a visa check, matches and questions" />
   <img src="docs/home.png" width="410" alt="The home page, with a box to paste a job and a to-do list" />
   <img src="docs/letter.png" width="410" alt="A cover letter, with the facts behind one paragraph shown at the side" />
+  <img src="docs/prepare.png" width="410" alt="Notes for a likely interview question, with a button to practise it" />
 </p>
 
 ## 🧱 Tech stack

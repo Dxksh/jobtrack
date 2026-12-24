@@ -5,12 +5,12 @@ import * as db from "./db.ts";
 import { readLink } from "./posting.ts";
 import { buildLetterPdf, buildPdf } from "./pdf.ts";
 import {
-  buildDoc, buildParagraphs, cvRequest, fitRequest, letterRequest, replyRequest, shortenReplyRequest, shortenRequest,
-  type CvReply, type FitReply, type LetterReply, type ReplyReply, type ShortenReply,
+  buildDoc, buildParagraphs, cvRequest, fitRequest, letterRequest, prepRequest, replyRequest, shortenReplyRequest, shortenRequest, suggestRequest,
+  type CvReply, type FitReply, type LetterReply, type PrepNotes, type PrepReply, type ReplyReply, type ShortenReply, type SuggestReply,
 } from "./prompts.ts";
 import { refreshRegister } from "./register.ts";
 import { lengthOf, overBy } from "./replies.ts";
-import type { CvDoc, Job, Letter, Paragraph, Reply } from "./types.ts";
+import type { CvDoc, Job, Letter, Paragraph, Prep, Reply } from "./types.ts";
 
 const SHORTEN_TRIES = 3;
 /** Words to ask for in a letter. The second is only used if the first runs over a page. */
@@ -166,5 +166,53 @@ export function writeReply(id: string) {
 }
 
 export function shortenReply(id: string) {
-  replyInBackground(id, async (r) => ({ text: await fitLimit(r, r.text) }));
+  replyInBackground(id, async (r) => {
+    const text = await fitLimit(r, r.text);
+    // His "It's right" was for the old wording, so new wording is checked again.
+    return text === r.text ? {} : { text, accepted: false };
+  });
+}
+
+const clean = (n: PrepNotes) => ({
+  open: n.open.trim(), points: n.points.map((p) => p.trim()).filter(Boolean), followUp: n.followUp.trim(), ask: n.ask.trim(), facts: n.facts, accepted: false,
+});
+const prepContext = (jobId: string) => {
+  const job = db.job(jobId)!;
+  return { posting: job.posting, title: job.title, company: job.company, entries: db.entries(), facts: db.facts() };
+};
+
+/** Runs work for some interview questions, then records how it went on each of them. */
+function prepInBackground(ids: string[], work: () => Promise<void>) {
+  for (const id of ids) db.updatePrep(id, { writing: true, error: "" });
+  work().catch((e: Error) => {
+    console.error(e);
+    for (const id of ids) if (db.prep(id)?.writing) db.updatePrep(id, { writing: false, error: e.message });
+  });
+}
+
+/** Drafts notes for several questions in one request, so the posting and profile are only sent once. */
+export function draftPreps(jobId: string, ids: string[]) {
+  const list = ids.map((id) => db.prep(id)).filter((p) => p !== null && !p.writing && p.question !== "") as Prep[];
+  if (!list.length) return;
+  prepInBackground(list.map((p) => p.id), async () => {
+    const { system, prompt, schema } = prepRequest(prepContext(jobId), list);
+    const { notes } = await askClaude<PrepReply>(system, prompt, schema);
+    list.forEach((p, i) => {
+      const n = notes.find((x) => x.n === i + 1);
+      db.updatePrep(p.id, n ? { ...clean(n), writing: false } : { writing: false, error: "Claude missed this one. Try again." });
+    });
+  });
+}
+
+/** Asks for likely questions. `id` is an empty question that holds the place until they arrive. */
+export function suggestPreps(jobId: string, id: string) {
+  prepInBackground([id], async () => {
+    const have = db.preps(jobId).map((p) => p.question).filter(Boolean);
+    const { system, prompt, schema } = suggestRequest(prepContext(jobId), have);
+    const { questions } = await askClaude<SuggestReply>(system, prompt, schema);
+    if (!questions.length) throw new Error("Claude didn’t suggest any questions. Try again.");
+    if (!db.prep(id)) return;
+    db.addPreps(jobId, questions.map((q) => ({ ...clean(q), question: q.question.trim(), why: q.why.trim(), suggested: true })));
+    db.deletePrep(id);
+  });
 }
