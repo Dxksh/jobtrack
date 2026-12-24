@@ -6,6 +6,7 @@ import { addAnswers, deleteAnswer, editAnswer } from "@/app/actions";
 import { namesAnother, splitAnswers, type Draft } from "@/lib/answers";
 import type { Answer } from "@/lib/types";
 import { ConfirmButton } from "./bits";
+import { Copy } from "./copy";
 
 const LONG = 160;
 
@@ -34,19 +35,8 @@ export function AnswerList({ answers, companies, company, manage = false }: {
 function Row({ a, other, company, manage }: { a: Answer; other?: string; company?: string; manage: boolean }) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [open, setOpen] = useState(false);
-  const [copied, setCopied] = useState<"" | "yes" | "no">("");
   const [pending, start] = useTransition();
   const long = a.answer.length > LONG || a.answer.includes("\n");
-
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(a.answer);
-      setCopied("yes");
-    } catch {
-      setCopied("no");
-    }
-    setTimeout(() => setCopied(""), 1500);
-  }
 
   if (draft)
     return (
@@ -71,9 +61,7 @@ function Row({ a, other, company, manage }: { a: Answer; other?: string; company
       <div className="row">
         {manage && <button type="button" className="text" onClick={() => setDraft({ question: a.question, answer: a.answer })}>Edit</button>}
         {manage && <ConfirmButton label="Delete" confirm="Delete this answer" action={deleteAnswer.bind(null, a.id)} />}
-        <button type="button" className="plain" onClick={copy}>
-          <span aria-live="polite">{copied === "yes" ? "Copied" : copied === "no" ? "Couldn’t copy" : other && !manage ? "Copy anyway" : "Copy"}</span>
-        </button>
+        <Copy text={a.answer} label={other && !manage ? "Copy anyway" : "Copy"} />
       </div>
     </li>
   );

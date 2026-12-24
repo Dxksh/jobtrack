@@ -1,5 +1,5 @@
 import { placedLines, type Placed } from "./cv.ts";
-import type { CvDoc, Entry, Fact, Job, Letter, Paragraph } from "./types.ts";
+import type { CvDoc, Entry, Fact, Job, Letter, Paragraph, Reply } from "./types.ts";
 
 const WORDS = ["two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
 const SCALE: Record<string, number> = { k: 1e3, thousand: 1e3, m: 1e6, million: 1e6 };
@@ -84,6 +84,9 @@ export function flags(doc: CvDoc, facts: Fact[], allowed = ""): Record<string, s
 const MOTIVE =
   /\b(passion\w*|excit\w+|enthusias\w+|thrill\w*|fascinat\w+|inspir\w+|admir\w+|eager|keen|drawn to|attract\w*|appeals?|interests? me|interested in|i (?:enjoy|love|value|want)|would (?:love|like) to)\b/i;
 
+const headings = (known: Fact[], entries: Map<string, Entry>) =>
+  known.map((f) => entries.get(f.entryId)).filter((e) => e !== undefined).map((e) => `${e.title} . ${e.org} . ${e.location} . ${e.dates}`);
+
 function paragraphProblems(p: Paragraph, facts: Map<string, Fact>, entries: Map<string, Entry>, letter: Letter, job: Job): string[] {
   const cited = p.facts.map((id) => facts.get(id));
   const known = cited.filter((f) => f !== undefined);
@@ -94,8 +97,7 @@ function paragraphProblems(p: Paragraph, facts: Map<string, Fact>, entries: Map<
   if (!known.length && !answers.length && !p.from.includes("posting")) return [...problems, "Nothing in your profile or your answers backs this up."];
   if (!answers.length && MOTIVE.test(p.text)) problems.push("This gives a reason or feeling that isn’t from your own answers.");
 
-  const headings = known.map((f) => entries.get(f.entryId)).filter((e) => e !== undefined).map((e) => `${e.title} . ${e.org} . ${e.location} . ${e.dates}`);
-  const source = [...known.map((f) => f.text), ...headings, ...answers].join(" . ");
+  const source = [...known.map((f) => f.text), ...headings(known, entries), ...answers].join(" . ");
   // The posting may supply names, such as a team or product, but never a number about him.
   const allowed = `${job.title} ${job.company} ${job.location} ${job.posting}`;
   return [...problems, ...unsupported(p.text, source, allowed, "what this paragraph is based on")];
@@ -112,4 +114,18 @@ export function letterFlags(letter: Letter, job: Job, facts: Fact[], entries: En
     if (problems.length) out[p.id] = problems;
   }
   return out;
+}
+
+/** Problems with an answer to an application question. */
+export function replyFlags(r: Reply, job: Job, facts: Fact[], entries: Entry[]): string[] {
+  if (r.accepted || !r.text) return [];
+  const cited = r.facts.map((id) => facts.find((f) => f.id === id));
+  const known = cited.filter((f) => f !== undefined);
+  const problems: string[] = [];
+  if (known.length < cited.length) problems.push("A fact behind this answer is no longer in your profile.");
+  if (known.some((f) => !f.confirmed)) problems.push("You haven’t confirmed every fact behind this.");
+  if (!known.length && !r.notes) return [...problems, "Nothing in your profile or your notes backs this up."];
+  if (!r.notes && MOTIVE.test(r.text)) problems.push("This gives a reason or feeling that isn’t from your notes.");
+  const source = [...known.map((f) => f.text), ...headings(known, new Map(entries.map((e) => [e.id, e]))), r.notes].join(" . ");
+  return [...problems, ...unsupported(r.text, source, `${r.question} ${job.title} ${job.company} ${job.location} ${job.posting}`, "your profile facts or notes for this answer")];
 }

@@ -11,7 +11,7 @@ import { refreshRegister, register } from "@/lib/register";
 import { reveal, saveFolder, saveNew } from "@/lib/save";
 import type { Sponsor } from "@/lib/sponsors";
 import { KINDS, STAGES, type Kind, type Stage } from "@/lib/types";
-import { changeLetter, changeLine, changeParagraph, checkFit, shortenCv, writeCv, writeLetter } from "@/lib/work";
+import { changeLetter, changeLine, changeParagraph, checkFit, shortenCv, shortenReply, writeCv, writeLetter, writeReply } from "@/lib/work";
 
 const field = (form: FormData, name: string) => String(form.get(name) ?? "").trim();
 const refresh = () => revalidatePath("/", "layout");
@@ -168,6 +168,51 @@ export async function removeParagraph(jobId: string, id: string) {
 
 export async function saveAddress(jobId: string, address: string) {
   await changeLetter(jobId, () => ({ address: address.trim() }));
+  refresh();
+}
+
+// Application questions
+export async function askQuestion(jobId: string, form: FormData) {
+  const question = field(form, "question");
+  if (!question || !db.job(jobId)) return;
+  const id = db.addReply(jobId, {
+    question, limit: Math.max(0, Math.floor(Number(field(form, "limit")) || 0)), unit: field(form, "unit") === "characters" ? "characters" : "words",
+    notes: field(form, "notes"), text: "", facts: [], ask: [], accepted: false, writing: false, error: "",
+  });
+  writeReply(id);
+  refresh();
+}
+
+export async function rewriteReply(id: string, notes: string) {
+  if (db.reply(id)?.writing !== false) return;
+  db.updateReply(id, { notes: notes.trim() });
+  writeReply(id);
+  refresh();
+}
+
+export async function cutReply(id: string) {
+  shortenReply(id);
+  refresh();
+}
+
+export async function editReply(id: string, text: string) {
+  if (text.trim() && db.reply(id)?.writing === false) db.updateReply(id, { text: text.trim(), accepted: false });
+  refresh();
+}
+
+export async function acceptReply(id: string) {
+  db.updateReply(id, { accepted: true });
+  refresh();
+}
+
+export async function keepReply(id: string) {
+  const r = db.reply(id);
+  if (r?.text) db.addAnswers([{ question: r.question, answer: r.text }]);
+  refresh();
+}
+
+export async function deleteReply(id: string) {
+  db.deleteReply(id);
   refresh();
 }
 

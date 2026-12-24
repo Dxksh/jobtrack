@@ -30,6 +30,7 @@
 - **🚩 Flags made-up claims** — code, not the model, checks that each number, tool and company name appears in the facts behind the line.
 - **📄 One page, your layout** — the model picks and words the content. The app builds the LaTeX, makes the PDF and trims it to fit.
 - **✉️ Cover letters** — asks why you want the role and the company, and uses only your answers. Each paragraph shows what it is based on, and invented reasons are flagged.
+- **❓ Application questions** — paste a question from the form, with its word or character limit. It answers from your confirmed facts and your notes, asks you for anything only you know, and rewrites phrases that sound machine-written.
 - **📋 Saved answers** — keep answers to questions that keep coming up. Paste several at once, copy them while you apply, and get a warning if one names a different company.
 - **✅ To-do list** — each job shows its next step, with assessment deadlines and a nudge after two weeks without a reply.
 - **📊 Applications table** — filter by stage or CV, search, and sort by any column.
@@ -108,7 +109,7 @@ npm run typecheck
 
 - **Only confirmed facts** are given to the model when it writes a CV.
 - **Job titles, employers and dates** come from your profile, never from the model.
-- **Reasons and feelings** in a cover letter come only from what you typed.
+- **Reasons and feelings** in a cover letter or an answer come only from what you typed.
 - **Quotes are checked.** What the visa check says a posting states has to appear in it word for word.
 - **Numbers are compared by value**, so "10M+" matches "10 million" but "50%" doesn't match "50 people".
 - **Postings are untrusted.** They are passed as data, and the model has no tools to act with.

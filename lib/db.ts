@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { today } from "./dates.ts";
-import type { Answer, Contact, Cv, Entry, Fact, Job, Letter, Question, Seed, Template, Visa, VisaChoice } from "./types.ts";
+import type { Answer, Contact, Cv, Entry, Fact, Job, Letter, Question, Reply, Seed, Template, Visa, VisaChoice } from "./types.ts";
 
 export const dataDir = path.resolve(/* turbopackIgnore: true */ process.env.JOBTRACK_DATA ?? "data");
 export const newId = () => randomUUID().slice(0, 8);
@@ -26,6 +26,8 @@ create table if not exists cvs (job_id text primary key references jobs(id) on d
   doc text not null, pages integer not null, left_out text not null, updated_at text not null);
 create table if not exists visa_choices (job_id text primary key references jobs(id) on delete cascade, choice text not null);
 create table if not exists letters (job_id text primary key references jobs(id) on delete cascade, letter text not null);
+create table if not exists replies (id text primary key, position integer not null,
+  job_id text not null references jobs(id) on delete cascade, reply text not null);
 create table if not exists answers (id text primary key, position integer not null, question text not null, answer text not null);
 `;
 
@@ -43,6 +45,8 @@ function open(): DatabaseSync {
   if (!db.prepare("select 1 from templates").get()) seed(db);
   // Work that was running when the app last closed will never finish.
   db.prepare("update jobs set busy = '', error = 'The app closed before this finished. Try again.' where busy <> ''").run();
+  db.prepare(`update replies set reply = json_set(reply, '$.writing', json('false'), '$.error', 'The app closed before this finished. Try again.')
+    where json_extract(reply, '$.writing')`).run();
   return db;
 }
 
@@ -183,6 +187,24 @@ export const letter = (jobId: string): Letter | null => {
 };
 export const saveLetter = (jobId: string, l: Omit<Letter, "updatedAt">) =>
   run("insert or replace into letters values (?, ?)", jobId, JSON.stringify({ ...l, updatedAt: new Date().toISOString() }));
+
+// Answers to one job's application questions, newest first
+const toReply = (r: Row): Reply => ({ ...json<Omit<Reply, "id" | "jobId">>(r.reply), id: String(r.id), jobId: String(r.job_id) });
+export const replies = (jobId: string): Reply[] => all("select * from replies where job_id = ? order by position desc", jobId).map(toReply);
+export const reply = (id: string) => {
+  const r = get("select * from replies where id = ?", id);
+  return r ? toReply(r) : null;
+};
+export function addReply(jobId: string, r: Omit<Reply, "id" | "jobId">): string {
+  const id = newId();
+  run("insert into replies select ?, coalesce(max(position), 0) + 1, ?, ? from replies", id, jobId, JSON.stringify(r));
+  return id;
+}
+export function updateReply(id: string, change: Partial<Omit<Reply, "id" | "jobId">>): void {
+  const old = reply(id);
+  if (old) run("update replies set reply = ? where id = ?", JSON.stringify({ ...old, ...change, id: undefined, jobId: undefined }), id);
+}
+export const deleteReply = (id: string) => run("delete from replies where id = ?", id);
 
 // Saved answers, newest first
 export const answers = (): Answer[] =>

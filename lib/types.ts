@@ -70,6 +70,23 @@ export type Letter = {
   pages: number;
   updatedAt: string;
 };
+/** An answer to one question on this job's application form. */
+export type Reply = {
+  id: string;
+  jobId: string;
+  question: string;
+  /** 0 when the form gives no limit. */
+  limit: number;
+  unit: "words" | "characters";
+  notes: string;
+  text: string;
+  facts: string[];
+  /** Questions to him about things only he knows. */
+  ask: string[];
+  accepted: boolean;
+  writing: boolean;
+  error: string;
+};
 export type Answer = { id: string; question: string; answer: string };
 
 export type Visa = { name: string; ends: string };

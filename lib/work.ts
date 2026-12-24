@@ -5,11 +5,12 @@ import * as db from "./db.ts";
 import { readLink } from "./posting.ts";
 import { buildLetterPdf, buildPdf } from "./pdf.ts";
 import {
-  buildDoc, buildParagraphs, cvRequest, fitRequest, letterRequest, shortenRequest,
-  type CvReply, type FitReply, type LetterReply, type ShortenReply,
+  buildDoc, buildParagraphs, cvRequest, fitRequest, letterRequest, replyRequest, shortenReplyRequest, shortenRequest,
+  type CvReply, type FitReply, type LetterReply, type ReplyReply, type ShortenReply,
 } from "./prompts.ts";
 import { refreshRegister } from "./register.ts";
-import type { CvDoc, Job, Letter, Paragraph } from "./types.ts";
+import { lengthOf, overBy } from "./replies.ts";
+import type { CvDoc, Job, Letter, Paragraph, Reply } from "./types.ts";
 
 const SHORTEN_TRIES = 3;
 /** Words to ask for in a letter. The second is only used if the first runs over a page. */
@@ -125,3 +126,45 @@ export async function changeLetter(jobId: string, change: (l: Letter) => Partial
 
 export const changeParagraph = (jobId: string, id: string, change: (p: Paragraph) => Paragraph | null) =>
   changeLetter(jobId, (l) => ({ paragraphs: l.paragraphs.map((p) => (p.id === id ? change(p) : p)).filter((p) => p !== null) }));
+
+const REPLY_SHORTEN_TRIES = 2;
+
+/** Several answers can be written at once, so each keeps its own progress instead of using the job's. */
+function replyInBackground(id: string, work: (r: Reply) => Promise<Partial<Reply>>) {
+  const r = db.reply(id);
+  if (!r || r.writing) return;
+  db.updateReply(id, { writing: true, error: "" });
+  work(r)
+    .then((done) => db.updateReply(id, { ...done, writing: false }))
+    .catch((e: Error) => {
+      console.error(e);
+      db.updateReply(id, { writing: false, error: e.message });
+    });
+}
+
+async function fitLimit(r: Reply, text: string): Promise<string> {
+  for (let i = 0; i < REPLY_SHORTEN_TRIES && overBy({ ...r, text }); i++) {
+    const { system, prompt, schema } = shortenReplyRequest(r.question, text, r.limit, r.unit);
+    const shorter = (await askClaude<{ answer: string }>(system, prompt, schema)).answer.trim();
+    if (!shorter || lengthOf(shorter, r.unit) >= lengthOf(text, r.unit)) break;
+    text = shorter;
+  }
+  return text;
+}
+
+export function writeReply(id: string) {
+  replyInBackground(id, async (r) => {
+    const job = db.job(r.jobId)!;
+    const facts = db.facts();
+    const { system, prompt, schema } = replyRequest({ ...r, posting: job.posting, title: job.title, company: job.company, entries: db.entries(), facts });
+    const written = await askClaude<ReplyReply>(system, prompt, schema);
+    if (!written.answer.trim()) throw new Error("Claude didn’t write an answer. Try again.");
+    // A shortened answer that can't be had is no reason to lose the long one.
+    const text = await fitLimit(r, written.answer.trim()).catch((e) => (console.error(e), written.answer.trim()));
+    return { text, facts: written.facts, ask: written.ask.map((q) => q.trim()).filter(Boolean).slice(0, 2), accepted: false };
+  });
+}
+
+export function shortenReply(id: string) {
+  replyInBackground(id, async (r) => ({ text: await fitLimit(r, r.text) }));
+}

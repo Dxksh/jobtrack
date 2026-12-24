@@ -8,6 +8,7 @@ import { Submit, Watch } from "@/components/bits";
 import { CvEditor } from "@/components/cv-editor";
 import { FitStep } from "@/components/fit-step";
 import { LetterEditor, LetterForm } from "@/components/letter";
+import { replyFlags } from "@/lib/check";
 import { day, today } from "@/lib/dates";
 import * as db from "@/lib/db";
 import { cvFlags, letterState, visaCheck } from "@/lib/overview";
@@ -29,6 +30,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
   const written = letterState(job);
   // The letter is optional, so it opens from step 3 instead of having a step of its own.
   const step = asked === "letter" ? "letter" : STEPS.find(([id]) => id === asked)?.[0] ?? (job.stage !== "To apply" ? "apply" : cv ? "cv" : "fit");
+  const replies = db.replies(job.id);
   const templates = db.templates();
   const folder = path.basename(saveFolder() ?? "");
   const closes = job.closes && `${job.closes < today() ? "Closed" : "Closes"} ${day(job.closes)}.`;
@@ -36,7 +38,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
 
   return (
     <>
-      {job.busy && <Watch />}
+      {(job.busy || replies.some((r) => r.writing)) && <Watch />}
       <h1>{job.title || "New job"}</h1>
       <p className="sub">{[place && `${place}.`, closes].filter(Boolean).join(" ")}</p>
       <nav className="steps" aria-label="Steps">
@@ -95,6 +97,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
           job={job} hasCv={!!cv} flagged={Object.keys(flagged).length} pages={cv?.pages ?? 0}
           letter={written && { pages: written.letter.pages, flagged: Object.keys(written.flags).length }}
           answers={db.answers()} companies={db.jobs().map((j) => j.company)} folder={folder}
+          replies={replies.map((r) => ({ reply: r, problems: replyFlags(r, job, facts, db.entries()) }))} facts={facts}
         />
       )}
     </>

@@ -1,17 +1,19 @@
 import Link from "next/link";
 import { deleteJob, markAssessed, saveDetails, setStage } from "@/app/actions";
 import { day } from "@/lib/dates";
-import type { Answer, Job } from "@/lib/types";
+import type { Answer, Fact, Job, Reply } from "@/lib/types";
 import { AnswerList } from "./answers";
 import { ConfirmButton, Submit } from "./bits";
+import { Questions } from "./questions";
 import { SavePdf } from "./save-pdf";
 
 const length = (pages: number) => (pages === 1 ? "One page" : `Runs to ${pages} pages`);
 const toCheck = (n: number, what: string) => n > 0 && <b className="bad">{n} {what}{n === 1 ? "" : "s"} to check</b>;
 
-export function ApplyStep({ job, hasCv, flagged, pages, letter, answers, companies, folder }: {
+export function ApplyStep({ job, hasCv, flagged, pages, letter, answers, companies, folder, replies, facts }: {
   job: Job; hasCv: boolean; flagged: number; pages: number;
   letter: { pages: number; flagged: number } | null; answers: Answer[]; companies: string[]; folder: string;
+  replies: { reply: Reply; problems: string[] }[]; facts: Fact[];
 }) {
   const move = (stage: string, label: string, className = "plain") => (
     <form action={setStage.bind(null, job.id, stage)}><Submit className={className}>{label}</Submit></form>
@@ -71,6 +73,8 @@ export function ApplyStep({ job, hasCv, flagged, pages, letter, answers, compani
         )}
         {["To apply", "Applied", "Assessment"].includes(job.stage) && (
           <>
+            <h2 className="gap">Application questions</h2>
+            <Questions jobId={job.id} replies={replies} facts={facts} answers={answers} />
             <h2 className="gap">Saved answers</h2>
             <AnswerList answers={answers} companies={companies} company={job.company} />
           </>

@@ -219,6 +219,25 @@ input.find { max-width: 320px; margin-bottom: 14px; }
 .addfact { width: 100%; }
 .addfact .row { margin-top: 16px; }
 
+/* Application questions */
+.newq, .qas { background: var(--paper); border-radius: 8px; }
+.newq { padding: 20px; display: grid; gap: 14px; justify-items: start; margin-bottom: 18px; }
+.newq label, .better label { display: grid; gap: 5px; width: 100%; }
+.limit { display: flex; gap: 10px; align-items: end; flex-wrap: wrap; }
+.newq .limit label { width: auto; }
+.limit input[type=number] { width: 110px; }
+.qas > li + li { border-top: 1px solid var(--line); }
+.q { display: flex; justify-content: space-between; align-items: baseline; gap: 18px; width: 100%; padding: 16px 20px; text-align: left; background: none; border: 0; }
+.q b { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.q span { white-space: nowrap; }
+.q span:not(.bad) { color: var(--soft); }
+.q:hover b { text-decoration: underline; }
+.reply { padding: 0 20px 20px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.reply .written { white-space: pre-line; max-width: 72ch; overflow-wrap: anywhere; }
+.reply .notice, .reply .more { margin: 0; }
+.better { border-left: 4px solid var(--blue); padding: 2px 0 2px 16px; display: grid; gap: 12px; justify-items: start; }
+.better h3 { font-size: 16px; font-weight: 600; }
+
 @media (max-width: 860px) {
   main { padding: 24px 16px 60px; }
   .bar { padding: 14px 16px; flex-wrap: wrap; gap: 6px 18px; }
