@@ -116,7 +116,7 @@ export const templates = (): Template[] =>
 // Jobs
 const COLUMNS = {
   title: "title", company: "company", location: "location", closes: "closes", url: "url", stage: "stage",
-  appliedOn: "applied_on", interviewAt: "interview_at", chasedOn: "chased_on", notes: "notes", busy: "busy", error: "error", fit: "fit",
+  appliedOn: "applied_on", interviewAt: "interview_at", chasedOn: "chased_on", notes: "notes", busy: "busy", error: "error", fit: "fit", posting: "posting",
 } as const;
 const toJob = (r: Row): Job => ({
   id: String(r.id), title: String(r.title), company: String(r.company), location: String(r.location), closes: String(r.closes),
@@ -129,10 +129,10 @@ export const job = (id: string) => {
   const r = get("select * from jobs where id = ?", id);
   return r ? toJob(r) : null;
 };
-export function addJob(posting: string): string {
+export function addJob(posting: string, url = ""): string {
   const id = newId();
   const now = new Date().toISOString();
-  run("insert into jobs values (?, '', '', '', '', '', ?, 'To apply', '', '', '', '', null, '', '', ?, ?)", id, posting, now, today());
+  run("insert into jobs values (?, '', '', '', '', ?, ?, 'To apply', '', '', '', '', null, '', '', ?, ?)", id, url, posting, now, today());
   return id;
 }
 export function updateJob(id: string, changes: Partial<Pick<Job, keyof typeof COLUMNS>>): void {

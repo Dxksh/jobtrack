@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { today } from "@/lib/dates";
 import * as db from "@/lib/db";
 import type { Draft } from "@/lib/answers";
+import { asLink } from "@/lib/posting";
 import { refreshRegister, register } from "@/lib/register";
 import type { Sponsor } from "@/lib/sponsors";
 import { KINDS, STAGES, type Kind, type Stage } from "@/lib/types";
@@ -17,9 +18,19 @@ const refresh = () => revalidatePath("/", "layout");
 export async function addJob(form: FormData) {
   const posting = field(form, "posting");
   if (!posting) return;
-  const id = db.addJob(posting);
+  const link = asLink(posting);
+  const id = link ? db.addJob("", link) : db.addJob(posting);
   checkFit(id);
   redirect(`/jobs/${id}?step=fit`);
+}
+
+/** For a link the app couldn't read: he pastes the description and the link stays on the job. */
+export async function addPosting(id: string, form: FormData) {
+  const posting = field(form, "posting");
+  if (!posting || db.job(id)?.busy) return;
+  db.updateJob(id, { posting });
+  checkFit(id);
+  refresh();
 }
 
 export async function retryFit(id: string) {

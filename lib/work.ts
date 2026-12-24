@@ -2,6 +2,7 @@ import { askClaude } from "./claude.ts";
 import { mapLines, placedLines } from "./cv.ts";
 import { today } from "./dates.ts";
 import * as db from "./db.ts";
+import { readLink } from "./posting.ts";
 import { buildLetterPdf, buildPdf } from "./pdf.ts";
 import {
   buildDoc, buildParagraphs, cvRequest, fitRequest, letterRequest, shortenRequest,
@@ -29,8 +30,10 @@ function inBackground(jobId: string, busy: Exclude<Job["busy"], "">, work: () =>
 export function checkFit(jobId: string) {
   inBackground(jobId, "fit", async () => {
     const job = db.job(jobId)!;
+    const posting = job.posting || (await readLink(job.url));
+    if (!job.posting) db.updateJob(jobId, { posting });
     const templates = db.templates();
-    const { system, prompt, schema } = fitRequest(job.posting, db.entries(), db.facts(), templates, today());
+    const { system, prompt, schema } = fitRequest(posting, db.entries(), db.facts(), templates, today());
     // An old or missing register is shown as such, so a failed download never stops the fit check.
     const [r] = await Promise.all([
       askClaude<FitReply>(system, prompt, schema),

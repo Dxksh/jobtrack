@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useState, useTransition } from "react";
+import { Fragment, useState, useTransition } from "react";
 import { acceptLine, editLine, removeLine, shorten, startCv } from "@/app/actions";
 import { placedLines } from "@/lib/cv";
+import { changeSummary, compareWords, lineChange } from "@/lib/diff";
 import type { Contact, Cv, CvEntry, Fact, Line, Template } from "@/lib/types";
 import { Submit } from "./bits";
 
@@ -14,15 +15,17 @@ export function CvEditor({ jobId, cv, flags, facts, contact, templates }: Props)
   const flagged = lines.filter((l) => flags[l.id]);
   const [picked, setPicked] = useState(flagged[0]?.id ?? lines[0]?.id);
   const [rewriting, setRewriting] = useState(false);
+  const [marking, setMarking] = useState(true);
   const line = lines.find((l) => l.id === picked);
   const templateName = templates.find((t) => t.id === cv.templateId)?.name ?? "";
+  const summary = changeSummary(lines, templateName);
 
   const show = (l: Line, look: "plain" | "bullet" | "project") => (
     <button
       key={l.id} type="button" onClick={() => setPicked(l.id)} aria-pressed={l.id === picked}
-      className={`line${look === "bullet" ? " bullet" : ""}${flags[l.id] ? " flag" : ""}`}
+      className={`line${look === "bullet" ? " bullet" : ""}${flags[l.id] ? " flag" : ""}${marking && lineChange(l) !== "same" ? " changed" : ""}`}
     >
-      {l.label && (look === "project" ? <i>{l.label} – </i> : <b>{l.label}: </b>)}{l.text}
+      {l.label && (look === "project" ? <i>{l.label} – </i> : <b>{l.label}: </b>)}{marking ? <NewWords line={l} /> : l.text}
     </button>
   );
 
@@ -65,6 +68,10 @@ export function CvEditor({ jobId, cv, flags, facts, contact, templates }: Props)
               <Submit className="plain">Write it again</Submit>
             </form>
           )}
+          <p className="changes">{summary.count && <b>{summary.count}</b>}{summary.rest}</p>
+          {summary.count && (
+            <label className="tick"><input type="checkbox" checked={marking} onChange={(e) => setMarking(e.target.checked)} />Show changes on the CV</label>
+          )}
         </section>
         {line && <LinePanel key={line.id + line.text} jobId={jobId} line={line} problems={flags[line.id]} facts={facts} templateName={templateName} onNext={() => {
           const next = flagged.find((l) => l.id !== line.id);
@@ -80,6 +87,27 @@ export function CvEditor({ jobId, cv, flags, facts, contact, templates }: Props)
         )}
       </aside>
     </div>
+  );
+}
+
+function NewWords({ line }: { line: Line }) {
+  const change = lineChange(line);
+  if (change === "same") return line.text;
+  if (change === "new") return <ins>{line.text}</ins>;
+  return compareWords(line.was!, line.text).after.map((p, i) => <Fragment key={i}>{i > 0 && " "}{p.changed ? <ins>{p.text}</ins> : p.text}</Fragment>);
+}
+
+function Before({ line, templateName }: { line: Line; templateName: string }) {
+  const change = lineChange(line);
+  if (change === "new") return <p>New line. It isn’t on your {templateName} CV.</p>;
+  if (change === "same") return <p>Same as on your {templateName} CV.</p>;
+  return (
+    <>
+      <h2>Before</h2>
+      <p className="old">
+        {compareWords(line.was!, line.text).before.map((p, i) => <Fragment key={i}>{i > 0 && " "}{p.changed ? <del>{p.text}</del> : p.text}</Fragment>)}
+      </p>
+    </>
   );
 }
 
@@ -111,20 +139,10 @@ function LinePanel({ jobId, line, problems, facts, templateName, onNext }: {
 
   return (
     <section aria-live="polite">
-      <h2>{problems ? "Why this is flagged" : "Where this line comes from"}</h2>
+      {problems && <h2>Why this is flagged</h2>}
       {problems?.map((p) => <p key={p}>{p}</p>)}
       {line.accepted && <p className="sub">You said this line is right.</p>}
-      <ul className="evidence">
-        {cited.map((f) => (
-          <li key={f.id} className={f.confirmed ? "" : "bad"}>
-            {f.text}{!f.confirmed && <> <Link href={`/profile#${f.id}`}>Confirm it</Link></>}
-          </li>
-        ))}
-      </ul>
-      <h2>Before</h2>
-      <p className="sub">
-        {line.was === null || line.was === undefined ? `New. Not on your ${templateName} CV.` : line.was === line.text ? `Same as on your ${templateName} CV.` : line.was}
-      </p>
+      <Before line={line} templateName={templateName} />
       {draft === null ? (
         <div className="row">
           <button type="button" className="plain" onClick={() => setDraft(line.text)}>Edit line</button>
@@ -143,6 +161,18 @@ function LinePanel({ jobId, line, problems, facts, templateName, onNext }: {
         </div>
       )}
       {error && <p className="bad" role="alert">{error}</p>}
+      {cited.length > 0 && (
+        <details className="more" open={!!problems || cited.some((f) => !f.confirmed)}>
+          <summary>See the {cited.length === 1 ? "profile fact" : `${cited.length} profile facts`} behind this line</summary>
+          <ul className="evidence">
+            {cited.map((f) => (
+              <li key={f.id} className={f.confirmed ? "" : "bad"}>
+                {f.text}{!f.confirmed && <> <Link href={`/profile#${f.id}`}>Confirm it</Link></>}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
     </section>
   );
 }

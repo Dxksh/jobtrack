@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { retryFit, startCv } from "@/app/actions";
+import { addPosting, retryFit, startCv } from "@/app/actions";
 import { ApplyStep } from "@/components/apply-step";
 import { Submit, Watch } from "@/components/bits";
 import { CvEditor } from "@/components/cv-editor";
@@ -53,7 +53,8 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
         job.busy === "fit" ? <Working title="Reading the posting" detail="Claude is comparing it with your profile. This can take a minute." />
         : job.fit ? <FitStep job={job} fit={job.fit} questions={db.questions(job.id)} entries={db.entries()} templates={templates} hasCv={!!cv}
             visa={visaCheck(job)} visaSetAside={db.visaChoice(job.id).setAside} />
-        : <Posting text={job.posting} />
+        : job.posting ? <Posting text={job.posting} />
+        : <PastePosting id={job.id} url={job.url} />
       )}
 
       {step === "cv" && (
@@ -99,6 +100,20 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
 
 function Working({ title, detail }: { title: string; detail: string }) {
   return <div className="working" role="status"><h2>{title}</h2><p className="sub">{detail} You can leave this page and come back.</p></div>;
+}
+
+/** Shown when the app couldn't read the link. */
+function PastePosting({ id, url }: { id: string; url: string }) {
+  return (
+    <section className="narrow">
+      <h2><label htmlFor="posting">Paste the job description</label></h2>
+      <p className="sub">Your link is saved with the job. <a href={url} target="_blank" rel="noreferrer">Open the posting</a></p>
+      <form action={addPosting.bind(null, id)} className="rewrite">
+        <textarea id="posting" name="posting" rows={10} required />
+        <Submit>Check the fit</Submit>
+      </form>
+    </section>
+  );
 }
 
 function Posting({ text }: { text: string }) {

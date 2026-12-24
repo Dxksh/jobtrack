@@ -12,7 +12,7 @@ export default function Home() {
       <section className="hero">
         <form className="cta" action={addJob}>
           <h1><label htmlFor="posting">Found a job? Paste it here.</label></h1>
-          <textarea id="posting" name="posting" rows={4} required placeholder="Paste the whole job description" />
+          <textarea id="posting" name="posting" rows={4} required placeholder="Paste a link to the job, or the whole job description" />
           <Submit className="go">Check the fit</Submit>
         </form>
         <div className="stats">

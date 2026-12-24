@@ -26,20 +26,20 @@
 - **🔍 Fit check first** — compares the posting with your profile and points out catches, such as a job title that doesn't match the duties.
 - **🛂 Visa check** — for people on a UK visa. Shows what the posting says about sponsorship, whether a contract ends before your visa does, and whether the company is on the government's sponsor register. You can set it aside for any job.
 - **💬 Asks what you forgot** — if the job wants something your profile lacks, it asks. Your answer is saved for every future CV.
-- **🧾 CVs you can trace** — every line links to facts you have confirmed. Click a line to see where it came from and what it said before.
+- **🧾 CVs you can trace** — every line links to facts you have confirmed. Changes from your usual CV are marked on the page. Click a line to see what it said before and where it came from.
 - **🚩 Flags made-up claims** — code, not the model, checks that each number, tool and company name appears in the facts behind the line.
 - **📄 One page, your layout** — the model picks and words the content. The app builds the LaTeX, makes the PDF and trims it to fit.
 - **✉️ Cover letters** — asks why you want the role and the company, and uses only your answers. Each paragraph shows what it is based on, and invented reasons are flagged.
 - **📋 Saved answers** — keep answers to questions that keep coming up. Paste several at once, copy them while you apply, and get a warning if one names a different company.
 - **✅ To-do list** — each job shows its next step, with a nudge after two weeks without a reply.
 - **📊 Applications table** — filter by stage or CV, search, and sort by any column.
-- **🔒 Local and private** — your data stays in a database on your Mac. Job postings and profile facts are sent to Claude. Your contact details and visa date aren't. The sponsor register is downloaded from GOV.UK.
+- **🔒 Local and private** — your data stays in a database on your Mac. Job postings and profile facts are sent to Claude. Your contact details and visa date aren't. The sponsor register is downloaded from GOV.UK, and a job link is opened directly from your Mac.
 
 It never submits an application for you.
 
 ## 🧭 How it works
 
-1. **Paste a job** — the whole posting, small print included.
+1. **Paste a job** — a link, or the whole posting with its small print. Some sites don't let apps read their pages. If that happens, the link is kept and you paste the description.
 2. **Check the fit** — see what matches, what's missing and any catches, then answer a few questions.
 3. **Finish the CV** — read each change, edit any line and clear any flags.
 4. **Apply** — download the CV, add a cover letter if they want one, copy your saved answers, apply on the company's site, and mark it as applied.
