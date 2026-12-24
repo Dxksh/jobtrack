@@ -49,7 +49,7 @@ test("LaTeX special characters cannot break out of the text", () => {
 
 const job = (j: Partial<Job>): Job => ({
   id: "1", title: "Dev", company: "Acme", location: "", closes: "", url: "", posting: "", stage: "To apply", appliedOn: "",
-  interviewAt: "", chasedOn: "", notes: "", fit: null, busy: "", error: "", createdAt: "", updatedAt: "", ...j,
+  assessBy: "", assessedOn: "", interviewAt: "", chasedOn: "", notes: "", fit: null, busy: "", error: "", createdAt: "", updatedAt: "", ...j,
 });
 const step = (j: Partial<Job>, s = {}) =>
   nextStep({ job: job(j), openQuestions: 0, hasCv: false, flagged: 0, pages: 1, ...s }, "2026-12-22")?.title;
@@ -66,6 +66,15 @@ test("no reply appears after two weeks and restarts when chased", () => {
   assert.equal(step({ stage: "Applied", appliedOn: "2026-12-09" }), undefined);
   assert.equal(step({ stage: "Applied", appliedOn: "2026-12-08" }), "No reply from Acme");
   assert.equal(step({ stage: "Applied", appliedOn: "2026-12-01", chasedOn: "2026-12-20" }), undefined);
+});
+
+test("assessments show their deadline until done, then wait for a reply", () => {
+  assert.equal(step({ stage: "Assessment" }), "Do your assessment");
+  assert.equal(step({ stage: "Assessment", assessBy: "2026-12-30" }), "Do your assessment by Wed 30 December");
+  assert.equal(step({ stage: "Assessment", assessBy: "2026-12-21" }), "Did you do the assessment?");
+  assert.equal(step({ stage: "Assessment", assessBy: "2026-12-21", assessedOn: "2026-12-20" }), undefined);
+  assert.equal(step({ stage: "Assessment", assessedOn: "2026-12-08", chasedOn: "2026-12-01" }), "No reply from Acme");
+  assert.equal(step({ stage: "Assessment", assessedOn: "2026-12-01", chasedOn: "2026-12-20" }), undefined);
 });
 
 test("interviews ask for a date, then preparation, then the outcome", () => {

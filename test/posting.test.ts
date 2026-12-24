@@ -57,12 +57,18 @@ test("links to this Mac or its network are never opened", async () => {
     await assert.rejects(openPublic(url), /not a public website/, url);
 });
 
-test("a public page can't redirect to this Mac", async (t) => {
+test("a public page can't redirect to this Mac", async () => {
   const visited: string[] = [];
-  t.mock.method(globalThis, "fetch", async (u: URL) => {
+  const read = async (u: URL) => {
     visited.push(u.href);
-    return new Response(null, { status: 302, headers: { location: "http://127.0.0.1:4317/profile" } });
-  });
-  await assert.rejects(openPublic("http://8.8.8.8/job"), /not a public website/);
+    return { status: 302, location: "http://127.0.0.1:4317/profile", html: "" };
+  };
+  await assert.rejects(openPublic("http://8.8.8.8/job", read), /not a public website/);
   assert.deepEqual(visited, ["http://8.8.8.8/job"]);
+});
+
+test("a page made to be slow to read is still read quickly", () => {
+  const started = performance.now();
+  for (const s of ["<!--", "<script>", "<form>", "<main>", "<", "<nav ", "<button><select>"]) findPosting(`<body>${s.repeat(8_000_000 / s.length)}`);
+  assert.ok(performance.now() - started < 15_000);
 });

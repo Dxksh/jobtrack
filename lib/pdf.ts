@@ -5,6 +5,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { dataDir } from "./db.ts";
 import { letterToLatex, toLatex } from "./latex.ts";
+import { safeName } from "./save.ts";
 import type { Contact, CvDoc, Letter } from "./types.ts";
 
 const run = promisify(execFile);
@@ -50,7 +51,7 @@ export async function buildPdf(contact: Contact, doc: CvDoc): Promise<Built> {
 export const buildLetterPdf = (contact: Contact, title: string, letter: Letter) => compile(letterToLatex(contact, title, letter));
 
 export function pdfDownload(pdf: Buffer, name: string): Response {
-  const safe = name.replace(/[\\/:*?"<>|\r\n]/g, "");
+  const safe = safeName(name);
   return new Response(new Uint8Array(pdf), {
     headers: {
       "Content-Type": "application/pdf",

@@ -1,5 +1,8 @@
-import { lookup } from "node:dns/promises";
-import { BlockList, isIP } from "node:net";
+import { lookup } from "node:dns";
+import http from "node:http";
+import https from "node:https";
+import { BlockList, isIP, type LookupFunction } from "node:net";
+import { createGunzip } from "node:zlib";
 
 /** A problem worded for the person using the app. */
 export class LinkError extends Error {}
@@ -43,14 +46,55 @@ const decode = (s: string) =>
     return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : "";
   });
 
+type Block = { start: number; end: number; open: string; body: string };
+
+/** Finds each <tag>…</tag>. Reads the page once, so a page made to be slow to read can't freeze the app. */
+function* blocks(html: string, tags: string): Generator<Block> {
+  const opening = new RegExp(`<(${tags})\\b[^<>]*>`, "gi");
+  const unclosed = new Set<string>();
+  for (let m = opening.exec(html); m; m = opening.exec(html)) {
+    const tag = m[1].toLowerCase();
+    if (unclosed.has(tag)) continue;
+    const closing = new RegExp(`</${tag}\\s*>`, "gi");
+    closing.lastIndex = opening.lastIndex;
+    const close = closing.exec(html);
+    if (!close) {
+      unclosed.add(tag);
+      continue;
+    }
+    yield { start: m.index, end: closing.lastIndex, open: m[0], body: html.slice(opening.lastIndex, close.index) };
+    opening.lastIndex = closing.lastIndex;
+  }
+}
+
+function without(html: string, tags: string): string {
+  let kept = "";
+  let from = 0;
+  for (const b of blocks(html, tags)) {
+    kept += `${html.slice(from, b.start)} `;
+    from = b.end;
+  }
+  return kept + html.slice(from);
+}
+
+function withoutComments(html: string): string {
+  let kept = "";
+  let from = 0;
+  for (let at = html.indexOf("<!--"); at >= 0; at = html.indexOf("<!--", from)) {
+    const end = html.indexOf("-->", at + 4);
+    if (end < 0) break;
+    kept += `${html.slice(from, at)} `;
+    from = end + 3;
+  }
+  return kept + html.slice(from);
+}
+
 export function toText(html: string): string {
-  const plain = html
-    .replace(/<!--[\s\S]*?-->/g, " ")
-    .replace(/<(script|style|noscript|svg|template|nav|footer|select|button)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, " ")
+  const plain = without(withoutComments(html), "script|style|noscript|svg|template|nav|footer|select|button")
     .replace(/\s+/g, " ")
-    .replace(/<li\b[^>]*>/gi, "\n- ")
-    .replace(/<(br|\/?(p|div|section|article|h[1-6]|ul|ol|tr|table|header|main|dt|dd))\b[^>]*>/gi, "\n")
-    .replace(/<[^>]*>/g, " ");
+    .replace(/<li\b[^<>]*>/gi, "\n- ")
+    .replace(/<(br|\/?(p|div|section|article|h[1-6]|ul|ol|tr|table|header|main|dt|dd))\b[^<>]*>/gi, "\n")
+    .replace(/<[^<>]*>/g, " ");
   return decode(plain).replace(/[^\S\n]+/g, " ").replace(/ ?\n ?/g, "\n").replace(/-\n+/g, "- ").replace(/\n{3,}/g, "\n\n").trim();
 }
 
@@ -69,8 +113,8 @@ function listedJobs(html: string): Json[] {
       else visit(v["@graph"]);
     }
   };
-  for (const [, body] of html.matchAll(/<script\b[^>]*application\/ld\+json[^>]*>([\s\S]*?)<\/script\s*>/gi))
-    try {
+  for (const { open, body } of blocks(html, "script"))
+    if (/application\/ld\+json/i.test(open)) try {
       visit(JSON.parse(body.replace(/[\u0000-\u001f]+/g, " ")));
     } catch {} // A broken block is the same as no block.
   return found;
@@ -96,16 +140,17 @@ function describe(job: Json): string {
   return `${top.filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join("\n")}\n\n${body}`;
 }
 
-const FORM = /<form\b[^>]*>[\s\S]*?<\/form\s*>/gi;
 const OTHER_JOBS = /\n(similar|related|recommended|more) (jobs|roles|vacancies)\b|\npeople also viewed\b/i;
 
 /** Text of part of a page, without the application form or other jobs, unless that leaves too little. */
 function pageText(html: string): string {
-  const noForm = toText(html.replace(FORM, " "));
+  const noForm = toText(without(html, "form"));
   const text = noForm.length >= SHORTEST_PAGE ? noForm : toText(html);
   const end = text.slice(SHORTEST_PAGE).search(OTHER_JOBS);
   return end < 0 ? text : text.slice(0, SHORTEST_PAGE + end);
 }
+
+const inside = (html: string, tag: string) => blocks(html, tag).next().value?.body ?? "";
 
 /** The job description in a web page, or null when the page doesn't seem to hold exactly one. */
 export function findPosting(html: string): string | null {
@@ -114,10 +159,10 @@ export function findPosting(html: string): string | null {
   const listed = jobs[0] && describe(jobs[0]);
   if (listed) return listed.slice(0, LONGEST_POSTING);
 
-  const main = pageText(html.match(/<main\b[^>]*>([\s\S]*)<\/main\s*>/i)?.[1] ?? "");
-  const text = main.length >= SHORTEST_PAGE ? main : pageText(html.match(/<body\b[^>]*>([\s\S]*)/i)?.[1] ?? html);
+  const main = pageText(inside(html, "main"));
+  const text = main.length >= SHORTEST_PAGE ? main : pageText(html.slice(Math.max(0, html.search(/<body\b/i))));
   if (text.length < SHORTEST_PAGE || JOB_WORDS.filter((w) => w.test(text)).length < ENOUGH_JOB_WORDS) return null;
-  const title = toText(html.match(/<title\b[^>]*>([\s\S]*?)<\/title\s*>/i)?.[1] ?? "");
+  const title = toText(inside(html, "title"));
   return `${title}\n\n${text}`.trim().slice(0, LONGEST_POSTING);
 }
 
@@ -128,22 +173,62 @@ for (const [net, bits] of [["0.0.0.0", 8], ["10.0.0.0", 8], ["100.64.0.0", 10], 
 for (const [net, bits] of [["::", 127], ["64:ff9b::", 96], ["fc00::", 7], ["fe80::", 10], ["ff00::", 8]] as const) PRIVATE.addSubnet(net, bits, "ipv6");
 export const isPrivate = (ip: string) => PRIVATE.check(ip, isIP(ip) === 6 ? "ipv6" : "ipv4");
 
-/** Opens a page, checking before every redirect that it leads to a public website and not to this Mac or its network. */
-export async function openPublic(link: string): Promise<Response> {
+/** Checks the very address that is then connected to, so a site can't pass the check and then switch. */
+const publicLookup: LookupFunction = (host, options, done) =>
+  lookup(host, { ...options, all: true }, (e, found) => {
+    if (e) return done(e, "", 0);
+    if (!found.length || found.some((a) => isPrivate(a.address))) return done(new Error(`${host} is not a public website`), "", 0);
+    if (options.all) done(null, found);
+    else done(null, found[0].address, found[0].family);
+  });
+
+export type Page = { status: number; location: string; html: string };
+
+/** Reads one page over the network, giving up as soon as it proves too long. */
+function get(url: URL, signal: AbortSignal): Promise<Page> {
+  return new Promise((resolve, reject) => {
+    const request = (url.protocol === "https:" ? https : http).get(url, {
+      signal, lookup: publicLookup,
+      headers: { "user-agent": "Mozilla/5.0 (compatible; Jobtrack)", accept: "text/html", "accept-language": "en-GB,en", "accept-encoding": "gzip" },
+    }, (r) => {
+      const page = { status: r.statusCode ?? 0, location: r.headers.location ?? "", html: "" };
+      if (page.status !== 200 || !/html/i.test(r.headers["content-type"] ?? "")) {
+        r.destroy();
+        return resolve(page);
+      }
+      const body = r.headers["content-encoding"] === "gzip" ? r.pipe(createGunzip()) : r;
+      const chunks: Buffer[] = [];
+      let size = 0;
+      const stop = (e: Error) => {
+        request.destroy();
+        body.destroy();
+        reject(e);
+      };
+      r.on("error", stop);
+      body.on("error", stop);
+      body.on("data", (chunk: Buffer) => {
+        size += chunk.length;
+        if (size > LONGEST_PAGE) stop(new Error("The page is too long"));
+        else chunks.push(chunk);
+      });
+      body.on("end", () => resolve({ ...page, html: Buffer.concat(chunks).toString("utf8") }));
+    });
+    request.on("error", reject);
+  });
+}
+
+/** Opens a page and follows its redirects, but only ever to public websites, never to this Mac or its network. */
+export async function openPublic(link: string, read = get): Promise<Page> {
   const signal = AbortSignal.timeout(TIMEOUT_MS);
   let url = new URL(link);
   for (let i = 0; i <= MOST_REDIRECTS; i++) {
     if (!/^https?:$/.test(url.protocol)) throw new Error(`Not a web address: ${url.protocol}`);
-    const found = await lookup(url.hostname.replace(/^\[|\]$/g, ""), { all: true });
-    if (found.some((a) => isPrivate(a.address))) throw new Error(`${url.hostname} is not a public website`);
-    const r = await fetch(url, {
-      signal, cache: "no-store", redirect: "manual",
-      headers: { "user-agent": "Mozilla/5.0 (compatible; Jobtrack)", accept: "text/html", "accept-language": "en-GB,en" },
-    });
-    const next = r.status >= 300 && r.status < 400 && r.headers.get("location");
-    if (!next) return r;
-    await r.body?.cancel();
-    url = new URL(next, url);
+    // A bare IP address is connected to without a lookup, so it is checked here.
+    const host = url.hostname.replace(/^\[|\]$/g, "");
+    if (isIP(host) && isPrivate(host)) throw new Error(`${host} is not a public website`);
+    const page = await read(url, signal);
+    if (page.status < 300 || page.status >= 400 || !page.location) return page;
+    url = new URL(page.location, url);
   }
   throw new Error("Too many redirects");
 }
@@ -151,18 +236,17 @@ export async function openPublic(link: string): Promise<Response> {
 /** Opens a link and returns the job description on it. No AI is involved. */
 export async function readLink(link: string): Promise<string> {
   const paste = "Paste the job description below instead.";
-  let r: Response;
-  let html: string;
+  let page: Page;
   try {
-    r = await openPublic(link);
-    html = r.ok && /html/i.test(r.headers.get("content-type") ?? "") ? await r.text() : "";
+    page = await openPublic(link);
   } catch (e) {
     console.error(e);
     throw new LinkError(`That link didn’t open. ${paste}`);
   }
-  if (r.status === 404 || r.status === 410) throw new LinkError(`That page doesn’t exist any more, so the job may have closed. If you have the description, paste it below.`);
-  if (!r.ok) throw new LinkError(`That site won’t let Jobtrack read the page. ${paste}`);
-  const posting = html && html.length <= LONGEST_PAGE ? findPosting(html) : null;
+  if (page.status === 404 || page.status === 410) throw new LinkError("That page doesn’t exist any more, so the job may have closed. If you have the description, paste it below.");
+  if (page.status === 429) throw new LinkError("That site says it’s had too many requests. Try again in a few minutes, or paste the job description below.");
+  if (page.status !== 200) throw new LinkError(`That site won’t let Jobtrack read the page. ${paste}`);
+  const posting = page.html && findPosting(page.html);
   if (!posting) throw new LinkError(`Jobtrack couldn’t find one job description on that page. ${paste}`);
   return posting;
 }

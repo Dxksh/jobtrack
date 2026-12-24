@@ -1,4 +1,4 @@
-export const STAGES = ["To apply", "Applied", "Interview", "Offer", "Rejected"] as const;
+export const STAGES = ["To apply", "Applied", "Assessment", "Interview", "Offer", "Rejected"] as const;
 export type Stage = (typeof STAGES)[number];
 
 export type Link = { label: string; url: string };
@@ -111,6 +111,9 @@ export type Job = {
   posting: string;
   stage: Stage;
   appliedOn: string;
+  /** The day an assessment is due, and the day he did it. */
+  assessBy: string;
+  assessedOn: string;
   interviewAt: string;
   chasedOn: string;
   notes: string;

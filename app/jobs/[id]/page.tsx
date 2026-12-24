@@ -1,3 +1,4 @@
+import path from "node:path";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -10,6 +11,7 @@ import { LetterEditor, LetterForm } from "@/components/letter";
 import { day, today } from "@/lib/dates";
 import * as db from "@/lib/db";
 import { cvFlags, letterState, visaCheck } from "@/lib/overview";
+import { saveFolder } from "@/lib/save";
 
 const STEPS = [["fit", "1. Check the fit"], ["cv", "2. Finish the CV"], ["apply", "3. Apply"]] as const;
 
@@ -28,6 +30,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
   // The letter is optional, so it opens from step 3 instead of having a step of its own.
   const step = asked === "letter" ? "letter" : STEPS.find(([id]) => id === asked)?.[0] ?? (job.stage !== "To apply" ? "apply" : cv ? "cv" : "fit");
   const templates = db.templates();
+  const folder = path.basename(saveFolder() ?? "");
   const closes = job.closes && `${job.closes < today() ? "Closed" : "Closes"} ${day(job.closes)}.`;
   const place = [job.company, job.location].filter(Boolean).join(", ");
 
@@ -82,7 +85,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
         <>
           <p className="back"><Link href={`/jobs/${job.id}?step=apply`}>Back to Apply</Link></p>
           {job.busy === "letter" ? <Working title="Writing your cover letter" detail="Claude writes it, then the app makes the PDF. This can take a minute." />
-            : written && !again ? <LetterEditor job={job} letter={written.letter} flags={written.flags} facts={facts} contact={db.contact()} />
+            : written && !again ? <LetterEditor job={job} letter={written.letter} flags={written.flags} facts={facts} contact={db.contact()} folder={folder} />
             : <LetterForm job={job} letter={written?.letter ?? null} />}
         </>
       )}
@@ -91,7 +94,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
         <ApplyStep
           job={job} hasCv={!!cv} flagged={Object.keys(flagged).length} pages={cv?.pages ?? 0}
           letter={written && { pages: written.letter.pages, flagged: Object.keys(written.flags).length }}
-          answers={db.answers()} companies={db.jobs().map((j) => j.company)}
+          answers={db.answers()} companies={db.jobs().map((j) => j.company)} folder={folder}
         />
       )}
     </>

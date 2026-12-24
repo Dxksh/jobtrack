@@ -18,7 +18,7 @@ create table if not exists templates (id text primary key, position integer not 
 create table if not exists jobs (id text primary key, title text not null, company text not null, location text not null,
   closes text not null, url text not null, posting text not null, stage text not null, applied_on text not null,
   interview_at text not null, chased_on text not null, notes text not null, fit text, busy text not null, error text not null,
-  created_at text not null, updated_at text not null);
+  created_at text not null, updated_at text not null, assess_by text not null default '', assessed_on text not null default '');
 create table if not exists questions (id text primary key, position integer not null,
   job_id text not null references jobs(id) on delete cascade,
   text text not null, hint text not null, entry_id text not null, status text not null);
@@ -36,6 +36,10 @@ function open(): DatabaseSync {
   chmodSync(file, 0o600);
   db.exec("pragma journal_mode = wal; pragma foreign_keys = on; pragma busy_timeout = 3000;");
   db.exec(SCHEMA);
+  // Added after version 1.1, so an older database gains them here.
+  const columns = db.prepare("pragma table_info(jobs)").all().map((c) => c.name);
+  for (const c of ["assess_by", "assessed_on"])
+    if (!columns.includes(c)) db.exec(`alter table jobs add column ${c} text not null default ''`);
   if (!db.prepare("select 1 from templates").get()) seed(db);
   // Work that was running when the app last closed will never finish.
   db.prepare("update jobs set busy = '', error = 'The app closed before this finished. Try again.' where busy <> ''").run();
@@ -117,11 +121,12 @@ export const templates = (): Template[] =>
 const COLUMNS = {
   title: "title", company: "company", location: "location", closes: "closes", url: "url", stage: "stage",
   appliedOn: "applied_on", interviewAt: "interview_at", chasedOn: "chased_on", notes: "notes", busy: "busy", error: "error", fit: "fit", posting: "posting",
+  assessBy: "assess_by", assessedOn: "assessed_on",
 } as const;
 const toJob = (r: Row): Job => ({
   id: String(r.id), title: String(r.title), company: String(r.company), location: String(r.location), closes: String(r.closes),
   url: String(r.url), posting: String(r.posting), stage: r.stage as Job["stage"], appliedOn: String(r.applied_on),
-  interviewAt: String(r.interview_at), chasedOn: String(r.chased_on), notes: String(r.notes), fit: r.fit ? json(r.fit) : null,
+  assessBy: String(r.assess_by), assessedOn: String(r.assessed_on), interviewAt: String(r.interview_at), chasedOn: String(r.chased_on), notes: String(r.notes), fit: r.fit ? json(r.fit) : null,
   busy: r.busy as Job["busy"], error: String(r.error), createdAt: String(r.created_at), updatedAt: String(r.updated_at),
 });
 export const jobs = () => all("select * from jobs order by created_at desc").map(toJob);
@@ -132,7 +137,7 @@ export const job = (id: string) => {
 export function addJob(posting: string, url = ""): string {
   const id = newId();
   const now = new Date().toISOString();
-  run("insert into jobs values (?, '', '', '', '', ?, ?, 'To apply', '', '', '', '', null, '', '', ?, ?)", id, url, posting, now, today());
+  run("insert into jobs values (?, '', '', '', '', ?, ?, 'To apply', '', '', '', '', null, '', '', ?, ?, '', '')", id, url, posting, now, today());
   return id;
 }
 export function updateJob(id: string, changes: Partial<Pick<Job, keyof typeof COLUMNS>>): void {

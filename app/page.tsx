@@ -2,10 +2,10 @@ import Link from "next/link";
 import { Submit, Watch } from "@/components/bits";
 import { shortDay } from "@/lib/dates";
 import { overview } from "@/lib/overview";
-import { addJob, markChased } from "./actions";
+import { addJob, markAssessed, markChased } from "./actions";
 
 export default function Home() {
-  const { todo, recent, total, sent, waiting, interviews, busy } = overview();
+  const { todo, recent, total, sent, waiting, assessments, interviews, busy } = overview();
   return (
     <>
       {busy && <Watch />}
@@ -18,6 +18,7 @@ export default function Home() {
         <div className="stats">
           <Link href="/applications"><b>{sent}</b><span>{sent === 1 ? "application" : "applications"} sent</span></Link>
           <Link href="/applications?stage=Applied"><b>{waiting}</b><span>waiting for a reply</span></Link>
+          <Link href="/applications?stage=Assessment"><b>{assessments}</b><span>at assessment</span></Link>
           <Link href="/applications?stage=Interview"><b>{interviews}</b><span>at interview</span></Link>
         </div>
       </section>
@@ -31,7 +32,8 @@ export default function Home() {
               <li key={t.jobId ?? "profile"} className="item">
                 <div><b>{t.title}</b><span>{t.detail}</span></div>
                 <div className="row">
-                  {t.chase && <form action={markChased.bind(null, t.jobId!)}><Submit className="text">I’ve chased it</Submit></form>}
+                  {t.done === "chased" && <form action={markChased.bind(null, t.jobId!)}><Submit className="text">I’ve chased it</Submit></form>}
+                  {t.done === "assessed" && <form action={markAssessed.bind(null, t.jobId!)}><Submit className="text">I’ve done it</Submit></form>}
                   <Link className="plain" href={t.href}>{t.action}</Link>
                 </div>
               </li>

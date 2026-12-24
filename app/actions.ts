@@ -4,9 +4,11 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { today } from "@/lib/dates";
 import * as db from "@/lib/db";
+import { makeDocument, type Document } from "@/lib/documents";
 import type { Draft } from "@/lib/answers";
 import { asLink } from "@/lib/posting";
 import { refreshRegister, register } from "@/lib/register";
+import { reveal, saveFolder, saveNew } from "@/lib/save";
 import type { Sponsor } from "@/lib/sponsors";
 import { KINDS, STAGES, type Kind, type Stage } from "@/lib/types";
 import { changeLetter, changeLine, changeParagraph, checkFit, shortenCv, writeCv, writeLetter } from "@/lib/work";
@@ -55,7 +57,30 @@ export async function markChased(id: string) {
   refresh();
 }
 
+export async function markAssessed(id: string) {
+  db.updateJob(id, { assessedOn: today() });
+  refresh();
+}
+
+/** Saves a finished PDF into the chosen folder. Returns its name, or null when it couldn't be saved. */
+export async function savePdf(id: string, kind: Document): Promise<string | null> {
+  const folder = saveFolder();
+  if (!folder) return null;
+  try {
+    const made = await makeDocument(id, kind === "letter" ? "letter" : "cv");
+    return made && (await saveNew(folder, made.name, made.pdf));
+  } catch (e) {
+    console.error(e);
+    return null;
+  }
+}
+
+export async function showSaved(file: string) {
+  await reveal(file).catch((e) => console.error(e));
+}
+
 export async function saveDetails(id: string, form: FormData) {
+  const assessBy = field(form, "assessBy");
   const url = field(form, "url");
   // A register entry he picked belongs to the old company name.
   if (field(form, "company") !== db.job(id)?.company) db.saveVisaChoice(id, { sponsor: null, noneOfThese: false });
@@ -66,6 +91,9 @@ export async function saveDetails(id: string, form: FormData) {
     url: /^https?:\/\//i.test(url) ? url : url && !url.includes(":") ? `https://${url}` : "",
     appliedOn: field(form, "appliedOn"),
     interviewAt: field(form, "interviewAt"),
+    assessBy,
+    // A new deadline means there is another assessment to do.
+    ...(assessBy && assessBy !== db.job(id)?.assessBy ? { assessedOn: "" } : {}),
     notes: field(form, "notes"),
   });
   refresh();

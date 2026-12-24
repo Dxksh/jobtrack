@@ -1,8 +1,8 @@
-import { dayAndTime, daysBetween, shortDay } from "./dates.ts";
+import { dayAndTime, daysBetween, shortDay, weekday } from "./dates.ts";
 import type { Job } from "./types.ts";
 
 export type JobState = { job: Job; openQuestions: number; hasCv: boolean; flagged: number; pages: number };
-export type Todo = { jobId?: string; title: string; detail: string; action: string; href: string; chase?: boolean };
+export type Todo = { jobId?: string; title: string; detail: string; action: string; href: string; done?: "chased" | "assessed" };
 
 const CHASE_AFTER_DAYS = 14;
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
@@ -31,7 +31,21 @@ export function nextStep({ job, openQuestions, hasCv, flagged, pages }: JobState
       return {
         ...make(`No reply from ${job.company || "the company"}`, "Open job", "apply",
           `${job.title}, ${job.chasedOn ? "chased" : "applied"} ${shortDay(since)}`),
-        chase: true,
+        done: "chased",
+      };
+    }
+    case "Assessment": {
+      if (!job.assessedOn) {
+        const late = job.assessBy && job.assessBy < today;
+        const title = late ? "Did you do the assessment?" : `Do your assessment${job.assessBy ? ` by ${weekday(job.assessBy)}` : ""}`;
+        return { ...make(title, "Open job", "apply", late ? `${name}, due ${shortDay(job.assessBy)}` : name), done: "assessed" };
+      }
+      const since = job.chasedOn > job.assessedOn ? job.chasedOn : job.assessedOn;
+      if (daysBetween(since, today) < CHASE_AFTER_DAYS) return null;
+      return {
+        ...make(`No reply from ${job.company || "the company"}`, "Open job", "apply",
+          `${job.title}, ${since === job.assessedOn ? "assessment done" : "chased"} ${shortDay(since)}`),
+        done: "chased",
       };
     }
     case "Interview":
@@ -44,7 +58,7 @@ export function nextStep({ job, openQuestions, hasCv, flagged, pages }: JobState
 }
 
 export function todos(states: JobState[], unconfirmed: number, today: string): Todo[] {
-  const due = (j: Job) => (j.stage === "Interview" ? j.interviewAt : j.closes) || "9999";
+  const due = (j: Job) => (j.stage === "Interview" ? j.interviewAt : j.stage === "Assessment" ? (j.assessedOn ? "" : j.assessBy) : j.closes) || "9999";
   const list = [...states]
     .sort((a, b) => due(a.job).localeCompare(due(b.job)) || b.job.createdAt.localeCompare(a.job.createdAt))
     .map((s) => nextStep(s, today))

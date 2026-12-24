@@ -31,7 +31,7 @@
 - **📄 One page, your layout** — the model picks and words the content. The app builds the LaTeX, makes the PDF and trims it to fit.
 - **✉️ Cover letters** — asks why you want the role and the company, and uses only your answers. Each paragraph shows what it is based on, and invented reasons are flagged.
 - **📋 Saved answers** — keep answers to questions that keep coming up. Paste several at once, copy them while you apply, and get a warning if one names a different company.
-- **✅ To-do list** — each job shows its next step, with a nudge after two weeks without a reply.
+- **✅ To-do list** — each job shows its next step, with assessment deadlines and a nudge after two weeks without a reply.
 - **📊 Applications table** — filter by stage or CV, search, and sort by any column.
 - **🔒 Local and private** — your data stays in a database on your Mac. Job postings and profile facts are sent to Claude. Your contact details and visa date aren't. The sponsor register is downloaded from GOV.UK, and a job link is opened directly from your Mac.
 
@@ -93,6 +93,7 @@ All optional.
 |---|---|
 | `JOBTRACK_MODEL` | Claude model to use. Default: `opus` |
 | `JOBTRACK_DATA` | Folder for the database. Default: `data` |
+| `JOBTRACK_SAVE_TO` | Set in `.env.local`, in quotes. Full path of a folder to save finished PDFs in, instead of downloading them |
 | `TECTONIC` | Location of Tectonic, if it isn't on your PATH |
 | `JOBTRACK_BROWSER` | Set in `.env.local`. `Jobtrack.command` brings this browser forward instead of opening a new tab |
 

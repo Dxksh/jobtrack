@@ -6,6 +6,7 @@ import { acceptParagraph, editParagraph, removeParagraph, saveAddress, startLett
 import { letterLinks } from "@/lib/latex";
 import type { Contact, Fact, Job, Letter, Paragraph } from "@/lib/types";
 import { Submit } from "./bits";
+import { SavePdf } from "./save-pdf";
 
 export function LetterForm({ job, letter }: { job: Job; letter: Letter | null }) {
   return (
@@ -28,8 +29,8 @@ export function LetterForm({ job, letter }: { job: Job; letter: Letter | null })
   );
 }
 
-export function LetterEditor({ job, letter, flags, facts, contact }: {
-  job: Job; letter: Letter; flags: Record<string, string[]>; facts: Fact[]; contact: Contact;
+export function LetterEditor({ job, letter, flags, facts, contact, folder }: {
+  job: Job; letter: Letter; flags: Record<string, string[]>; facts: Fact[]; contact: Contact; folder: string;
 }) {
   const flagged = letter.paragraphs.filter((p) => flags[p.id]);
   const [picked, setPicked] = useState<string | null>(flagged[0]?.id ?? null);
@@ -55,7 +56,7 @@ export function LetterEditor({ job, letter, flags, facts, contact }: {
             {flagged.length > 0 && <strong className="bad">{flagged.length} {flagged.length === 1 ? "paragraph" : "paragraphs"} to check.</strong>}
           </p>
           <div className="row">
-            <a className="primary" href={`/jobs/${job.id}/letter`}>{flagged.length || letter.pages > 1 ? "Download PDF anyway" : "Download PDF"}</a>
+            <SavePdf jobId={job.id} kind="letter" folder={folder} className="primary" anyway={flagged.length > 0 || letter.pages > 1} />
             <Link className="plain" href={`/jobs/${job.id}?step=letter&again=1`}>Rewrite</Link>
           </div>
         </section>

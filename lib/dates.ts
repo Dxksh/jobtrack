@@ -7,8 +7,9 @@ const at = (d: string) => new Date(d.length === 10 ? `${d}T12:00` : d);
 
 export const day = (d: string) => at(d).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 export const shortDay = (d: string) => at(d).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+export const weekday = (d: string) => at(d).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "long" });
 export const dayAndTime = (d: string) =>
-  `${at(d).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "long" })}, ${d.slice(11, 16)}`;
+  `${weekday(d)}, ${d.slice(11, 16)}`;
 
 export const daysBetween = (from: string, to: string) =>
   Math.round((at(to.slice(0, 10)).getTime() - at(from.slice(0, 10)).getTime()) / 86_400_000);

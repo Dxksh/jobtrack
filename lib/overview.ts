@@ -53,6 +53,7 @@ export function overview() {
     total: jobs.length,
     sent: jobs.filter((j) => j.stage !== "To apply").length,
     waiting: jobs.filter((j) => j.stage === "Applied").length,
+    assessments: jobs.filter((j) => j.stage === "Assessment").length,
     interviews: jobs.filter((j) => j.stage === "Interview").length,
     busy: jobs.some((j) => j.busy),
   };
