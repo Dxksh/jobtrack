@@ -3,7 +3,7 @@ import type { Sponsor, SponsorMatch } from "./sponsors.ts";
 import type { Visa, VisaChoice, VisaSignal } from "./types.ts";
 
 /** With no start date in the posting, a contract is assumed to start within this long. */
-const START_WITHIN_MONTHS = 6;
+export const START_WITHIN_MONTHS = 6;
 const SHORTEST_QUOTE = 8;
 
 const flat = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();

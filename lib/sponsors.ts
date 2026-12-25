@@ -33,23 +33,28 @@ export function parseRegister(csv: string): Sponsor[] {
   return [...found.values()];
 }
 
-/** Only an exact name counts as a match. Anything else is offered for him to pick from. */
+/** Counts an exact trading name as this far from the name asked for, so a company's own near names come first. */
+const TRADING_NAME = 1.5;
+
+/** Only a company's own exact name counts as a match. Trading names and near names are offered for him to pick from. */
 export function findSponsor(company: string, sponsors: Sponsor[]): SponsorMatch {
   const wanted = nameKey(company);
   if (!wanted) return { match: null, close: [] };
   const size = wanted.split(" ").length;
   const close: { sponsor: Sponsor; apart: number }[] = [];
   for (const sponsor of sponsors) {
-    for (const key of keysOf(sponsor.name)) {
-      if (key === wanted) return { match: sponsor, close: [] };
-      const theirs = key.split(" ").length;
-      const longer = ` ${key} `.includes(` ${wanted} `);
-      const shorter = wanted.startsWith(`${key} `) && theirs * 2 >= size;
-      if (longer || shorter) {
-        close.push({ sponsor, apart: Math.abs(theirs - size) + (key.startsWith(wanted) || shorter ? 0 : 1) });
-        break;
-      }
-    }
+    const [own, ...trading] = keysOf(sponsor.name);
+    if (own === wanted) return { match: sponsor, close: [] };
+    const apart = Math.min(...[own, ...trading].map((key) => (key === wanted ? TRADING_NAME : distance(key, wanted, size))));
+    if (apart < Infinity) close.push({ sponsor, apart });
   }
   return { match: null, close: close.sort((a, b) => a.apart - b.apart).slice(0, MAX_CLOSE).map((c) => c.sponsor) };
+}
+
+/** How many words apart two names are, or Infinity when neither contains the other. */
+function distance(key: string, wanted: string, size: number): number {
+  const theirs = key.split(" ").length;
+  const longer = ` ${key} `.includes(` ${wanted} `);
+  const shorter = wanted.startsWith(`${key} `) && theirs * 2 >= size;
+  return longer || shorter ? Math.abs(theirs - size) + (key.startsWith(wanted) || shorter ? 0 : 1) : Infinity;
 }

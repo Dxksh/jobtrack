@@ -133,6 +133,10 @@ lib/
   visa.ts             decides what the visa check says
   sponsors.ts         reads the sponsor register and matches company names
   register.ts         downloads the register and keeps a copy
+  match.ts            decides which found jobs fit, and why one is hidden
+  places.ts           works out where a job is
+  wording.ts          finds visa, nationality and pay wording in a posting
+  rate.ts             rates a job against what you want
   answers.ts          splits pasted answers and spots other company names
   todo.ts             next step for each job
   progress.ts         how far a job has got, and its next date

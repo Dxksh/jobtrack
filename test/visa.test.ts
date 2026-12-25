@@ -27,10 +27,21 @@ test("company names match without legal endings, and never on part of a name", (
   assert.equal(nameKey("The Acme Group (UK) Ltd."), "acme");
   assert.equal(match("ACME"), "Acme UK Limited");
   assert.equal(match("Bright, Sons and Co"), "Bright, Sons & Co Ltd");
-  assert.equal(match("Blue Cafe"), "Harbour Ltd T/A Blue Cafe");
+  assert.equal(match("Harbour"), "Harbour Ltd T/A Blue Cafe");
   assert.equal(match("University of Marlow"), "University of Marlow");
   assert.equal(match("Marlow"), undefined);
   assert.equal(findSponsor("", sponsors).match, null);
+});
+
+test("a trading name is offered, never accepted", () => {
+  const list = [
+    { name: "Corner Solutions Limited T/A Beacon", town: "Hull" }, { name: "Beacon Energy Limited", town: "London" },
+    { name: "Fern Ltd trading as The Beacon", town: "York" },
+  ];
+  assert.equal(findSponsor("Beacon", list).match, null);
+  assert.deepEqual(findSponsor("Beacon", list).close.map((s) => s.town), ["London", "Hull", "York"]);
+  const own = { name: "Beacon UK Ltd", town: "Leeds" };
+  assert.deepEqual(findSponsor("Beacon", [...list, own]), { match: own, close: [] });
 });
 
 test("near names are offered, closest first", () => {

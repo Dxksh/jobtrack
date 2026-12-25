@@ -161,6 +161,59 @@ export type Job = {
   updatedAt: string;
 };
 
+/** Find jobs. Roles and places are as he typed them, and places are in order of preference. */
+export const JOB_KINDS = ["scheme", "permanent", "contract", "internship"] as const;
+export type JobKind = (typeof JOB_KINDS)[number];
+export type Wants = { roles: string[]; places: string[]; kinds: JobKind[]; minPay: number };
+
+/** Something an employer says outside its postings that could affect him, with where and when it was read. */
+export type CompanyRule = { say: string; link: string; checked: string };
+export type Company = {
+  id: string;
+  name: string;
+  /** The register entry confirmed for this company. */
+  sponsor: { name: string; town: string } | null;
+  /** The careers system it uses, and its address there. Empty until known. */
+  system: string;
+  address: string;
+  on: boolean;
+  rules: CompanyRule[];
+};
+/** A job found by a check. */
+export type FoundJob = {
+  id: string;
+  title: string;
+  company: string;
+  places: string[];
+  url: string;
+  /** Every source that listed it. */
+  sources: { name: string; url: string }[];
+  /** The kind of contract, in the source's own words. */
+  type: string;
+  /** Dates are YYYY-MM-DD or empty. */
+  posted: string;
+  closes: string;
+  /** Empty until the posting has been opened. */
+  posting: string;
+  /** Why the posting couldn't be opened, or empty. */
+  unopened: string;
+  status: "open" | "added" | "dismissed" | "closed";
+  /** Set when he chose "Show anyway" on a hidden job. */
+  shown: boolean;
+  /** His application, once added. */
+  jobId: string;
+  firstSeen: string;
+  lastSeen: string;
+};
+/** One run through the sources. */
+export type Check = {
+  id: string;
+  startedAt: string;
+  /** Empty while it is running. */
+  finishedAt: string;
+  sources: { name: string; seen: number; error: string }[];
+};
+
 export type Seed = {
   contact: Contact;
   entries: (Omit<Entry, "right" | "links" | "location" | "dates" | "org"> &

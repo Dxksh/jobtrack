@@ -1,0 +1,59 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { Judged } from "../lib/match.ts";
+import { byBest, label, preferences } from "../lib/rate.ts";
+
+const best: Judged = {
+  role: { name: "software", grade: 1, sponsorPay: 38_290 }, place: { name: "London", grade: 1, uk: true }, kind: { name: "scheme", label: "Graduate scheme", grade: 1, months: 0 },
+  pay: { said: "£40,000", low: 40_000, high: 40_000 }, sponsorship: { says: "offers", quote: "We sponsor", matters: true }, warnings: [], hidden: null, lower: false,
+};
+const rate = (change: Partial<Judged> = {}, register: Parameters<typeof preferences>[1] = "listed") => preferences({ ...best, ...change }, register, 30_000);
+const says = (s: Judged["sponsorship"]["says"], matters = true) => ({ sponsorship: { says: s, quote: "", matters } });
+
+test("a job with everything he wants gets 100, the same way each time", () => {
+  assert.equal(rate().score, 100);
+  assert.deepEqual(rate(), rate());
+  assert.deepEqual(rate().parts.map((p) => p.weight), [30, 25, 20, 15, 10]);
+});
+
+test("sponsorship counts most", () => {
+  assert.equal(rate(says("refuses")).score, 73);
+  assert.equal(rate(says("silent")).score, 91);
+  assert.equal(rate(says("silent"), "unsure").score, 85);
+  assert.equal(rate(says("silent"), "missing").score, 79);
+  assert.equal(rate(says("unclear")).score, 91);
+});
+
+test("anything not stated is left out and named, never scored low", () => {
+  const r = rate({ pay: null });
+  assert.equal(r.score, 100);
+  assert.deepEqual(r.missing, ["pay"]);
+  assert.deepEqual(rate({ pay: { said: "£16 per hour", low: null, high: null } }).missing, ["yearly pay"]);
+  assert.deepEqual(rate({ place: { name: "", grade: null, uk: null }, kind: null, role: { name: "early careers", grade: null, sponsorPay: 33_400 } }).missing, ["kind of job", "role", "place"]);
+  assert.deepEqual(rate(says("silent"), null).missing, ["sponsor register"]);
+});
+
+test("sponsorship that doesn’t matter is left out without being called missing", () => {
+  const r = rate(says("refuses", false));
+  assert.equal(r.score, 100);
+  assert.deepEqual(r.missing, []);
+  assert.ok(!r.parts.some((p) => p.name === "Sponsorship"));
+});
+
+test("pay is judged from the lower end", () => {
+  const pay = (low: number, high = low) => rate({ pay: { said: "", low, high } }).score;
+  assert.equal(pay(38_290), 100);
+  assert.equal(pay(32_000, 40_000), 96);
+  assert.equal(pay(30_000), 96);
+  assert.equal(pay(29_999), 92);
+});
+
+test("the label needs both ratings", () => {
+  assert.equal(label(null, 95), null);
+  assert.deepEqual([[80, 80], [79, 80], [65, 65], [64, 65], [50, 50], [49, 50]].map(([p, q]) => label(p, q)), ["Strong match", "Worth applying", "Worth applying", "Maybe", "Maybe", "Unlikely"]);
+});
+
+test("jobs with a graduation year that leaves him out come last", () => {
+  const list = [{ score: 95, lower: true }, { score: 60, lower: false }, { score: 80, lower: false }];
+  assert.deepEqual(list.sort(byBest).map((j) => j.score), [80, 60, 95]);
+});
