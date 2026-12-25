@@ -3,6 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import { useFormStatus } from "react-dom";
+import { STEPS, stepsDone } from "@/lib/progress";
+import type { Stage } from "@/lib/types";
 
 export function Submit({ children, className = "primary" }: { children: React.ReactNode; className?: string }) {
   const { pending } = useFormStatus();
@@ -30,4 +32,9 @@ export function ConfirmButton({ label, confirm, action }: { label: string; confi
       <button type="button" className="text" onClick={() => setAsking(false)}>Keep it</button>
     </span>
   );
+}
+
+/** How far a job has got. The stage is always written beside it. */
+export function Progress({ stage }: { stage: Stage }) {
+  return <span className="progress" aria-hidden="true">{Array.from({ length: STEPS }, (_, i) => <i key={i} className={i < stepsDone(stage) ? "on" : ""} />)}</span>;
 }
