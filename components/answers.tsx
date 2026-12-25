@@ -17,7 +17,7 @@ export function AnswerList({ answers, companies, company, manage = false }: {
   const [query, setQuery] = useState("");
   if (!answers.length)
     return manage
-      ? <p className="empty">Nothing saved yet. Add answers to questions that keep coming up, such as your notice period or your strengths.</p>
+      ? <p className="card sub">Nothing saved yet. Add answers to questions that keep coming up, such as your notice period or your strengths.</p>
       : <p className="empty">Nothing saved yet. <Link href="/answers">Add answers</Link></p>;
   const q = query.trim().toLowerCase();
   const shown = answers.filter((a) => `${a.question} ${a.answer}`.toLowerCase().includes(q));
@@ -83,10 +83,10 @@ export function AddAnswers() {
 
   if (text === null) return <button type="button" className="primary" onClick={() => setText("")}>Add answers</button>;
   return (
-    <div className="ask addanswers">
+    <div className="card addanswers">
       {!drafts.length ? (
         <>
-          <label htmlFor="bulk"><b>Paste one answer, or lots at once</b></label>
+          <h2><label htmlFor="bulk">Paste one answer, or lots at once</label></h2>
           <p className="sub">Start each one with its question on a line of its own, ending in a question mark.</p>
           <textarea id="bulk" rows={10} autoFocus value={text} onChange={(e) => setText(e.target.value)} placeholder={"What is your notice period?\nOne month."} />
           <div className="row">
