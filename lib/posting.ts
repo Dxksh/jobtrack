@@ -257,7 +257,7 @@ export async function readLink(link: string, open: (link: string) => ReturnType<
   if (page.status === 429) throw new LinkError("That site says it’s had too many requests. Try again in a few minutes, or paste the job description below.", "busy");
   if (page.status !== 200) throw new LinkError(`That site won’t let Jobtrack read the page. ${paste}`, "refused");
   const posting = page.html && findPosting(page.html);
-  if (!posting && saysClosed(toText(page.html))) throw gone();
+  if (!posting && saysClosed(toText(page.html).slice(0, LONGEST_POSTING))) throw gone();
   if (!posting) throw new LinkError(`Jobtrack couldn’t find one job description on that page. ${paste}`, "unreadable");
   return posting;
 }

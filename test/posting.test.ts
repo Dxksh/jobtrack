@@ -78,3 +78,10 @@ test("a closed job that sends you to the company’s job list counts as gone", a
   await assert.rejects(readLink("https://jobs.example.com/acme/1", async () => ({ ...page, url: "https://jobs.example.com/acme?error=true" })), (e: LinkError) => e.problem === "gone");
   assert.match(await readLink("https://jobs.example.com/acme/1", async () => ({ ...page, url: "https://jobs.example.com/acme/1" })), /You will build/);
 });
+
+test("a page made to be slow to check for a closed job is still checked quickly", async () => {
+  const url = "https://jobs.example.com/1";
+  const started = performance.now();
+  await assert.rejects(readLink(url, async () => ({ status: 200, location: "", url, html: `<body>${"<li>any of:".repeat(20_000)}</body>` })), (e: LinkError) => e.problem === "unreadable");
+  assert.ok(performance.now() - started < 2_000);
+});

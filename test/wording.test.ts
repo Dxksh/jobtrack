@@ -178,3 +178,9 @@ test("a page that says the job has gone", () => {
     ["You will help close deals.", false],
   ], saysClosed);
 });
+
+test("a very long list is read quickly, and only its short end is joined", () => {
+  const started = performance.now();
+  assert.ok(sentences("- any of:\n".repeat(20_000)).length > 19_900);
+  assert.ok(performance.now() - started < 2_000);
+});

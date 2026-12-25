@@ -15,8 +15,12 @@ export function sentences(text: string): string[] {
   const joined: string[] = [];
   for (let i = 0; i < lines.length; i++) {
     const items: string[] = [];
-    if (LIST_INTRO.test(lines[i])) while (BULLET.test(lines[i + 1 + items.length] ?? "")) items.push(lines[i + 1 + items.length].replace(BULLET, ""));
-    const whole = `${lines[i]} ${items.join("; ")}`;
+    let whole = lines[i];
+    // Stops once the list is too long to join, or a page full of these would take hours.
+    if (LIST_INTRO.test(lines[i])) while (whole.length <= LONGEST_JOINED_LIST && BULLET.test(lines[i + 1 + items.length] ?? "")) {
+      items.push(lines[i + 1 + items.length].replace(BULLET, ""));
+      whole += `${items.length > 1 ? ";" : ""} ${items.at(-1)}`;
+    }
     if (items.length && whole.length <= LONGEST_JOINED_LIST) {
       joined.push(whole);
       i += items.length;
