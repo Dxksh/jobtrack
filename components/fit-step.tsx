@@ -54,7 +54,8 @@ export function FitStep({ job, fit, questions, entries, templates, hasCv, visa, 
               {open.map((q) => (
                 <form key={q.id} className="ask" action={answerQuestion.bind(null, q.id)}>
                   <label htmlFor={q.id}><b>{q.text}</b></label>
-                  <textarea id={q.id} name="answer" rows={3} required placeholder={q.hint} />
+                  {q.hint && <p className="sub" id={`${q.id}-hint`}>{q.hint}</p>}
+                  <textarea id={q.id} name="answer" rows={3} required aria-describedby={q.hint ? `${q.id}-hint` : undefined} />
                   <label>
                     Where was this?
                     <select name="entryId" defaultValue={q.entryId}>
