@@ -41,10 +41,14 @@ test("sponsorship that doesn’t matter is left out without being called missing
 });
 
 test("a job abroad doesn’t beat the same job in the UK, as it can’t keep him here", () => {
-  const abroad = rate({ ...says("silent", false), abroad: true });
+  const abroad = rate({ ...says("silent", false), abroad: "visa" });
   assert.equal(abroad.score, 85);
   assert.ok(abroad.score! < rate(says("silent")).score!);
   assert.deepEqual(abroad.missing, []);
+});
+
+test("where he can already work, a job rates the same as one at a UK company on the register", () => {
+  assert.equal(rate({ ...says("silent", false), abroad: "settled" }).score, rate(says("silent")).score);
 });
 
 test("pay is judged from the lower end", () => {

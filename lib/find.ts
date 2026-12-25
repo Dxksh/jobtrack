@@ -222,6 +222,7 @@ const pounds = (n: number) => `£${n.toLocaleString("en-GB")}`;
 const payText = (pay: Pay | null) => (!pay ? "Not stated" : pay.low === null || pay.high === null ? pay.said : pay.low === pay.high ? pounds(pay.low) : `${pounds(pay.low)} to ${pounds(pay.high)}`);
 
 function sponsorText({ judged: { sponsorship: s, abroad }, listed, job }: Rated): string {
+  if (abroad === "settled") return "You don’t need a visa there.";
   if (abroad) return "It’s abroad, so it can’t lead to staying in the UK.";
   if (!s.matters) return db.visa()?.ends ? "It should end before your visa does, so sponsorship doesn’t matter." : "";
   if (s.says === "offers") return "They offer sponsorship.";

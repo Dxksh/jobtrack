@@ -166,6 +166,8 @@ export const JOB_KINDS = ["scheme", "permanent", "contract", "internship"] as co
 export type JobKind = (typeof JOB_KINDS)[number];
 export const KIND_LABELS: Record<JobKind, string> = { scheme: "Graduate schemes", permanent: "Permanent jobs", contract: "Fixed-term contracts", internship: "Internships" };
 export type Wants = { roles: string[]; places: string[]; kinds: JobKind[]; minPay: number;
+  /** Places abroad where he can work without a visa. */
+  settled?: string[];
   /** False when he has switched off the career-ops online search. */
   online?: boolean;
 };

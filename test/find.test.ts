@@ -12,6 +12,7 @@ process.env.JOBTRACK_DATA = folder;
 process.env.JOBTRACK_DEMO = "1";
 writeFileSync(path.join(folder, "sponsors.json"), JSON.stringify({ date: today(), sponsors: [{ name: "Ashlar Rail Ltd", town: "Leeds" }, { name: "Tidewell Water Holdings", town: "Hull" }] }));
 const db = await import("../lib/db.ts");
+const { visaCheck } = await import("../lib/overview.ts");
 const { addToApplications, findings, isDue, openPostings, runCheck, undoAdd } = await import("../lib/find.ts");
 after(() => rmSync(folder, { recursive: true, force: true }));
 
@@ -195,4 +196,15 @@ test("a site that says it has had too many requests is left alone for the day", 
 test("of two equal jobs, the one whose posting was read comes first", async () => {
   await check([listed("Graduate Software Engineer", "Ashlar Rail"), listed("Graduate Software Developer", "Ashlar Rail Ltd", { url: "https://other.example/2" })], { "Graduate Software Engineer": new LinkError("no", "unreadable") });
   assert.deepEqual(findings()!.worth.map((j) => j.title), ["Graduate Software Developer", "Graduate Software Engineer"]);
+});
+
+test("an application somewhere he can already work isn’t checked against the UK register", () => {
+  db.saveWants({ ...db.wants()!, settled: ["Toronto"] });
+  db.saveVisa({ name: "Graduate visa", ends: addMonths(today(), 12) });
+  const id = db.addJob("A job.", "");
+  const visa = { sponsorship: "silent", quote: "", termQuote: "", start: "", end: "", months: 0 } as const;
+  db.updateJob(id, { company: "Ashlar Rail", location: "Toronto, Canada", fit: { verdict: "", catch: "", wants: [], templateId: "", visa } });
+  assert.equal(visaCheck(db.job(id)!)!.say, "You don’t need a visa there.");
+  db.updateJob(id, { location: "Leeds, UK" });
+  assert.match(visaCheck(db.job(id)!)!.say, /Ashlar Rail/);
 });

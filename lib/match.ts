@@ -1,5 +1,5 @@
 import { addMonths, daysBetween, month } from "./dates.ts";
-import { placeOf, type Place } from "./places.ts";
+import { noVisaNeeded, placeOf, type Place } from "./places.ts";
 import type { CompanyRule, Entry, FoundJob, JobKind, Wants } from "./types.ts";
 import { START_WITHIN_MONTHS } from "./visa.ts";
 import { clearance, graduateVisa, graduation, nationality, payOf, permanentRight, sentences, sponsorship, type Pay, type Sponsorship } from "./wording.ts";
@@ -154,8 +154,8 @@ export type Judged = {
   hidden: { say: string; quote: string } | null;
   /** Goes after every other job, whatever its rating. */
   lower: boolean;
-  /** Not in the UK, so it can't lead to staying here. */
-  abroad: boolean;
+  /** Not in the UK, so it can't lead to staying here. "settled" is a place where he can already work. */
+  abroad: false | "visa" | "settled";
 };
 export type Dropped = { dropped: "old" | "senior" | "role" | "place" | "kind" };
 
@@ -206,7 +206,7 @@ export function judge(job: Pick<FoundJob, "title" | "places" | "type" | "pay" | 
   if (matters && !timed && pay?.high && pay.high < role.sponsorPay) warnings.push({ say: "The pay may be too low to sponsor." });
   for (const { say, link } of about.rules) warnings.push({ say, link });
 
-  return { role, place, kind, pay, sponsorship: { ...said, matters }, warnings, hidden, lower: old || !!wrongYear, abroad: needsVisa && place.uk === false };
+  return { role, place, kind, pay, sponsorship: { ...said, matters }, warnings, hidden, lower: old || !!wrongYear, abroad: needsVisa && place.uk === false && (noVisaNeeded([place.name], wants.settled) ? "settled" : "visa") };
 }
 
 /** The year he finished his latest education, or 0 when his profile doesn't say. */

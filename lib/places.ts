@@ -96,3 +96,10 @@ export function placeOf(places: string[], wanted: string[]): Place | null {
   }).filter((p) => p !== null);
   return found.sort((a, b) => (b.grade ?? 0) - (a.grade ?? 0))[0] ?? null;
 }
+
+/** Whether a job is only in places abroad where he can already work, such as one where he is a resident. */
+export function noVisaNeeded(places: string[], settled: string[] = []): boolean {
+  if (places.flatMap((p) => p.split(/[;|•·]|\s\/\s|\s+or\s+/)).some((p) => countryOf(p) === "uk")) return false;
+  const place = placeOf(places, settled);
+  return !!place && place.uk === false;
+}

@@ -16,6 +16,7 @@ export function WantsForm({ wants, first = false }: { wants: Wants | null; first
       </div>
       <label>Roles, one on each line<textarea name="roles" rows={Math.min(12, Math.max(3, wants?.roles.length ?? 0))} required defaultValue={wants?.roles.join("\n")} placeholder={"Software engineer\nData analyst"} /></label>
       <label>Places, favourite first<textarea name="places" rows={Math.min(10, Math.max(4, wants?.places.length ?? 0))} required defaultValue={wants?.places.join("\n")} placeholder={"Leeds\nRest of the UK\nRemote in the UK"} /></label>
+      <label>Places abroad where you don’t need a visa<textarea name="settled" rows={Math.max(2, wants?.settled?.length ?? 0)} defaultValue={wants?.settled?.join("\n")} placeholder="Toronto" /></label>
       <fieldset>
         <legend>Kinds of job</legend>
         {JOB_KINDS.map((k) => (

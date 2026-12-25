@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { graduationYear, judge, kindOf, roleOf, tooSenior, type Judged } from "../lib/match.ts";
-import { placeOf } from "../lib/places.ts";
+import { noVisaNeeded, placeOf } from "../lib/places.ts";
 import type { Entry, Wants } from "../lib/types.ts";
 
 const WANTS: Wants = {
@@ -181,7 +181,7 @@ test("a permanent job that pays too little to sponsor has a warning", () => {
 test("sponsorship only matters in the UK, for jobs that outlast the visa", () => {
   assert.equal(kept({}).sponsorship.matters, true);
   assert.equal(kept({ places: ["Toronto"] }).sponsorship.matters, false);
-  assert.equal(kept({ places: ["Toronto"] }).abroad, true);
+  assert.equal(kept({ places: ["Toronto"] }).abroad, "visa");
   assert.equal(kept({}).abroad, false);
   assert.equal(kept({ title: "Software Engineer", posting: "A 12-month fixed-term contract." }).sponsorship.matters, false);
   assert.equal(kept({ title: "Software Engineer", posting: "A 24-month fixed-term contract." }).sponsorship.matters, true);
@@ -192,4 +192,13 @@ test("his graduation year comes from his latest education", () => {
   const entry = (kind: Entry["kind"], dates: string) => ({ kind, dates }) as Entry;
   assert.equal(graduationYear([entry("education", "2010 – June 2019"), entry("education", "Sept 2019 – July 2023"), entry("experience", "2024 – Present")]), 2023);
   assert.equal(graduationYear([]), 0);
+});
+
+test("a place abroad where he can already work needs no visa", () => {
+  const settled = (places: string[]) => judge(job({ places }), { ...WANTS, settled: ["Toronto"] }, ABOUT) as Judged;
+  assert.equal(settled(["Toronto, Canada"]).abroad, "settled");
+  assert.equal(settled(["Toronto, Canada"]).sponsorship.matters, false);
+  assert.equal(settled(["Leeds, UK"]).abroad, false);
+  assert.equal(noVisaNeeded(["Toronto, ON, Canada"], ["Toronto"]), true);
+  for (const [places, list] of [[["Toronto; Leeds, UK"], ["Toronto"]], [["Paris, France"], ["Toronto"]], [["Toronto"], []], [[], ["Toronto"]], [["Leeds"], ["Leeds"]]]) assert.equal(noVisaNeeded(places, list), false, places[0]);
 });
