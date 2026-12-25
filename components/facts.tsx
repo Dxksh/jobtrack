@@ -27,7 +27,7 @@ export function FactRow({ fact }: { fact: Fact }) {
         type="checkbox" id={`tick-${fact.id}`} checked={ticked}
         onChange={(e) => { const yes = e.target.checked; start(async () => { tick(yes); await confirmFact(fact.id, yes); }); }}
       />
-      <label htmlFor={`tick-${fact.id}`}>{fact.text}{fact.note && <small>{fact.note}</small>}</label>
+      <label htmlFor={`tick-${fact.id}`}>{fact.text}{fact.note && <small className={ticked ? "" : "bad"}>{fact.note}</small>}</label>
       <button className="text" onClick={() => setDraft(fact.text)}>Edit</button>
     </div>
   );
@@ -40,18 +40,18 @@ export function AddFact({ entries }: { entries: Entry[] }) {
   const [entryId, setEntryId] = useState(entries[0]?.id ?? "new");
   if (!open) return <button className="primary" onClick={() => setOpen(true)}>Add a fact</button>;
   return (
-    <form className="ask addfact" action={async (form) => { await addFact(form); setOpen(false); }}>
+    <form className="card addfact" action={async (form) => { await addFact(form); setOpen(false); }}>
       <div className="details">
         <label className="wide">What did you do?<textarea name="text" rows={3} required autoFocus placeholder="What it was, what you used, and the result" /></label>
         <label className="wide">Where does it belong?
-          <select name="entryId" className="plain" value={entryId} onChange={(e) => setEntryId(e.target.value)}>
+          <select name="entryId" value={entryId} onChange={(e) => setEntryId(e.target.value)}>
             {entries.map((e) => <option key={e.id} value={e.id}>{e.kind === "experience" || e.kind === "education" ? e.org : e.title}</option>)}
             <option value="new">Somewhere new</option>
           </select>
         </label>
         {entryId === "new" && (
           <>
-            <label>Type<select name="kind" className="plain">{Object.entries(KIND_NAMES).map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></label>
+            <label>Type<select name="kind">{Object.entries(KIND_NAMES).map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></label>
             <label>Role or title<input name="title" required /></label>
             <label>Organisation<input name="org" /></label>
             <label>Location<input name="location" /></label>

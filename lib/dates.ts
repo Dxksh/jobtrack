@@ -9,6 +9,7 @@ export const day = (d: string) => at(d).toLocaleDateString("en-GB", { day: "nume
 export const longDay = (d: string) => at(d).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
 export const shortDay = (d: string) => at(d).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 export const weekday = (d: string) => at(d).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "long" });
+export const fullDay = (d: string) => at(d).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" }).replace(",", "");
 export const dayAndTime = (d: string) =>
   `${weekday(d)}, ${d.slice(11, 16)}`;
 

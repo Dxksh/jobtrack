@@ -18,52 +18,46 @@ export default async function Profile({ searchParams }: PageProps<"/profile">) {
   return (
     <>
       <div className="head">
-        <div><h1>Profile</h1><p className="sub">Only ticked facts can go on a CV.</p></div>
+        <div className="title"><h1>Profile</h1><p>Only ticked facts can go on a CV</p></div>
         <AddFact entries={entries} />
       </div>
       {(waiting > 0 || onlyUnconfirmed) && (
-        <p className="notice">
-          <span>
-            <b>{waiting === 0 ? "Everything is confirmed." : `${waiting} ${waiting === 1 ? "fact needs" : "facts need"} your tick.`}</b>{" "}
-            <Link href={onlyUnconfirmed ? "/profile" : "/profile?show=unconfirmed"}>{onlyUnconfirmed ? "Show everything" : "Show only these"}</Link>
-          </span>
-        </p>
+        <div className={waiting ? "notice" : "notice done"}>
+          <b role="status">{waiting === 0 ? "Everything is confirmed" : `${waiting} ${waiting === 1 ? "fact needs" : "facts need"} your tick`}</b>
+          <Link className="plain" href={onlyUnconfirmed ? "/profile" : "/profile?show=unconfirmed"}>{onlyUnconfirmed ? "Show everything" : "Show only these"}</Link>
+        </div>
       )}
-      {!onlyUnconfirmed && (
-        <section className="group">
-          <div><h2>Right to work</h2><p className="sub">Used for the visa check. This stays on your Mac and isn’t sent to Claude. Leave the date empty if you don’t have a visa.</p></div>
-          <form action={saveVisa} className="details" key={JSON.stringify(visa)}>
+      <div className="cols">
+        <div>
+          {entries.map((e) => {
+            const own = facts.filter((f) => f.entryId === e.id && (!onlyUnconfirmed || !f.confirmed));
+            if (!own.length && onlyUnconfirmed) return null;
+            const byOrg = e.kind === "experience" || e.kind === "education";
+            const about = [byOrg ? e.title : e.org, e.dates].filter(Boolean).join(", ");
+            return (
+              <section className="card group" key={e.id}>
+                <div><h2>{byOrg ? e.org : e.title}</h2>{about && <p className="sub">{about}</p>}</div>
+                <div>{own.map((f) => <FactRow key={f.id} fact={f} />)}{!own.length && <p className="sub">No facts here yet.</p>}</div>
+              </section>
+            );
+          })}
+        </div>
+        <div>
+          <form action={saveVisa} className="card" key={JSON.stringify(visa)}>
+            <div><h2>Right to work</h2><p className="sub">Used for the visa check. It stays on your Mac and isn’t sent to Claude. Leave the date empty if you don’t have a visa.</p></div>
             <label>Visa<input name="name" defaultValue={visa?.name} placeholder="Graduate visa" /></label>
             <label>Ends on<input type="date" name="ends" defaultValue={visa?.ends} /></label>
             <Submit className="plain">Save visa</Submit>
           </form>
-        </section>
-      )}
-      {entries.map((e) => {
-        const own = facts.filter((f) => f.entryId === e.id && (!onlyUnconfirmed || !f.confirmed));
-        if (!own.length && onlyUnconfirmed) return null;
-        const byOrg = e.kind === "experience" || e.kind === "education";
-        return (
-          <section className="group" key={e.id}>
-            <div>
-              <h2>{byOrg ? e.org : e.title}</h2>
-              <p className="sub">{byOrg ? e.title : e.org}{(byOrg ? e.title : e.org) && e.dates && <br />}{e.dates}</p>
-            </div>
-            <div>{own.map((f) => <FactRow key={f.id} fact={f} />)}{!own.length && <p className="sub">No facts here yet.</p>}</div>
-          </section>
-        );
-      })}
-      {!onlyUnconfirmed && (
-        <section className="group">
-          <div><h2>Contact details</h2><p className="sub">Printed at the top of your CV. Never sent to Claude.</p></div>
-          <form action={saveContact} className="details" key={JSON.stringify(contact)}>
+          <form action={saveContact} className="card" key={JSON.stringify(contact)}>
+            <div><h2>Contact details</h2><p className="sub">Printed at the top of your CV. Never sent to Claude.</p></div>
             <label>Name<input name="name" required defaultValue={contact.name} /></label>
             <label>Phone<input name="phone" defaultValue={contact.phone} /></label>
             <label>Location<input name="location" defaultValue={contact.location} /></label>
             <Submit className="plain">Save contact details</Submit>
           </form>
-        </section>
-      )}
+        </div>
+      </div>
     </>
   );
 }

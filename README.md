@@ -34,14 +34,14 @@
 - **🎤 Interview and HireVue prep** — paste questions or let it suggest likely ones, and get short notes to speak from. Then practise against a timer.
 - **📋 Saved answers** — keep answers to questions that keep coming up. Paste several at once, copy them while you apply, and get a warning if one names a different company.
 - **✅ To-do list** — each job shows its next step, with assessment deadlines and a nudge after two weeks without a reply.
-- **📊 Applications table** — filter by stage or CV, search, and sort by any column.
+- **📊 Applications table** — see how far each job has got and its next date. Filter by stage or CV, search, and sort by any column.
 - **🔒 Local and private** — your data stays in a database on your Mac. Job postings and profile facts are sent to Claude. Your contact details and visa date aren't. The sponsor register is downloaded from GOV.UK, and a job link is opened directly from your Mac.
 
 It never submits an application for you.
 
 ## 🧭 How it works
 
-1. **Paste a job** — a link, or the whole posting with its small print. Some sites don't let apps read their pages. If that happens, the link is kept and you paste the description.
+1. **Add a job** — paste a link, or the whole posting with its small print. Some sites don't let apps read their pages. If that happens, the link is kept and you paste the description.
 2. **Check the fit** — see what matches, what's missing and any catches, then answer a few questions.
 3. **Finish the CV** — read each change, edit any line and clear any flags.
 4. **Apply** — save the CV, add a cover letter if they want one, answer the form's questions, apply on the company's site, and mark it as applied.
@@ -49,7 +49,7 @@ It never submits an application for you.
 
 <p align="center">
   <img src="docs/fit.png" width="410" alt="The fit check, with a visa check, matches and questions" />
-  <img src="docs/home.png" width="410" alt="The home page, with a box to paste a job and a to-do list" />
+  <img src="docs/home.png" width="410" alt="The home page, with a to-do list and recent applications" />
   <img src="docs/letter.png" width="410" alt="A cover letter, with the facts behind one paragraph shown at the side" />
   <img src="docs/prepare.png" width="410" alt="Notes for a likely interview question, with a button to practise it" />
 </p>
@@ -124,7 +124,7 @@ The check can't catch every generous turn of phrase, so read each CV and letter 
 
 ```
 app/                  pages, Server Actions and the PDF download
-components/           table, CV and letter editors, saved answers, profile facts and job steps
+components/           menu, table, CV and letter editors, saved answers, profile facts and job steps
 lib/
   check.ts            checks each CV line and letter paragraph against its facts
   prompts.ts          what Claude is asked, and how replies become a CV or letter
@@ -135,6 +135,7 @@ lib/
   register.ts         downloads the register and keeps a copy
   answers.ts          splits pasted answers and spots other company names
   todo.ts             next step for each job
+  progress.ts         how far a job has got, and its next date
   work.ts             fit checks, CV and letter writing in the background
   db.ts               SQLite tables and queries
 seed/                 the made-up demo profile

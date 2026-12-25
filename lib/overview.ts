@@ -51,10 +51,6 @@ export function overview() {
     todo,
     recent: jobs.filter((j) => !listed.has(j.id)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 4),
     total: jobs.length,
-    sent: jobs.filter((j) => j.stage !== "To apply").length,
-    waiting: jobs.filter((j) => j.stage === "Applied").length,
-    assessments: jobs.filter((j) => j.stage === "Assessment").length,
-    interviews: jobs.filter((j) => j.stage === "Interview").length,
     busy: jobs.some((j) => j.busy),
   };
 }

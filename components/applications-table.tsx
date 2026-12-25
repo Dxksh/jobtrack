@@ -31,7 +31,7 @@ export function ApplicationsTable({ rows, cvNames, initialStage, today }: { rows
     all.map((r) => (r.id === m.id ? { ...r, stage: m.stage } : r)));
 
   if (!rows.length)
-    return <p className="empty">No applications yet. <Link href="/add">Add a job</Link> to start.</p>;
+    return <p className="card sub">No applications yet. <Link href="/add">Add a job</Link> to start.</p>;
 
   const found = shown.filter(
     (r) => `${r.title} ${r.company}`.toLowerCase().includes(query.trim().toLowerCase()) && (!cv || r.cv === cv));

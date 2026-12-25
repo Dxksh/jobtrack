@@ -18,7 +18,7 @@ export function AnswerList({ answers, companies, company, manage = false }: {
   if (!answers.length)
     return manage
       ? <p className="card sub">Nothing saved yet. Add answers to questions that keep coming up, such as your notice period or your strengths.</p>
-      : <p className="empty">Nothing saved yet. <Link href="/answers">Add answers</Link></p>;
+      : <p className="sub">Nothing saved yet. <Link href="/answers">Add answers</Link></p>;
   const q = query.trim().toLowerCase();
   const shown = answers.filter((a) => `${a.question} ${a.answer}`.toLowerCase().includes(q));
   return (
