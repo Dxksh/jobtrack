@@ -81,6 +81,43 @@ textarea { resize: vertical; display: block; }
 .recent a:hover { color: var(--ink); text-decoration: underline; }
 .recent .progress { margin-top: 5px; }
 
+/* Find jobs */
+.subhead { display: grid; gap: 2px; }
+.looking { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.looking > span { padding-right: 4px; color: var(--soft); }
+.looking li { background: var(--chip); border-radius: 6px; padding: 3px 12px; font-size: 15px; }
+.looking ul { display: contents; }
+.checking { gap: 10px; }
+.checking h2 { font-size: 24px; }
+.bar { height: 10px; border-radius: 5px; background: var(--line); overflow: hidden; }
+.bar i { display: block; height: 100%; border-radius: 5px; background: var(--blue); transition: width .4s; }
+.found { display: flex; flex-wrap: wrap; background: var(--paper); border-radius: 14px; overflow: hidden; }
+.found > :first-child { flex: 999 1 460px; min-width: 0; padding: 22px 24px 18px; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 14px; }
+.found h3 { font-size: 21px; overflow-wrap: anywhere; }
+.found dl { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px 20px; }
+.found dt { font-size: 14px; color: var(--soft); }
+.found dd { margin: 0; overflow-wrap: anywhere; }
+.found .primary { min-width: 104px; }
+.warn small { display: block; font-size: 15px; margin-top: 2px; }
+.ratings { flex: 1 1 232px; background: var(--ink); color: #fff; padding: 18px 20px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; font-size: 15px; color: var(--pale); text-align: center; }
+.ring { position: relative; width: 76px; height: 76px; }
+.ring b { position: absolute; inset: 0; display: grid; place-items: center; font-size: 24px; color: #fff; }
+.ring circle { fill: none; stroke: var(--ink-3); stroke-width: 6; }
+.ring circle + circle { stroke: var(--sky); stroke-linecap: round; }
+.undo { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 20px; min-height: 52px; padding: 4px 12px 4px 24px; background: var(--chip); border-radius: 14px; overflow-wrap: anywhere; }
+.rows .undo { border-radius: 0; padding-left: 20px; }
+.lists { display: flex; flex-wrap: wrap; gap: 6px; }
+.lists button { min-height: 44px; padding: 6px 20px; border: 0; border-radius: 8px; background: var(--chip); font-weight: 600; }
+.lists button:hover { background: #c5d5e0; }
+.lists button[aria-pressed=true] { background: var(--ink); color: #fff; }
+.rows .score { font-size: 15px; color: var(--soft); }
+.rows .bad { color: var(--flag); }
+.rows a:not(.plain, .text) { color: var(--ink); font-weight: 600; text-decoration: none; }
+.rows a:not(.plain, .text):hover { text-decoration: underline; }
+.wants fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.wants legend { padding: 0; }
+.wants .pay { max-width: 140px; }
+
 /* Progress bar */
 .progress { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; margin-top: 8px; }
 .progress i { height: 6px; border-radius: 3px; background: var(--line); }

@@ -50,6 +50,12 @@ test("near names are offered, closest first", () => {
   assert.deepEqual(findSponsor("Nothing Like It", sponsors).close, []);
 });
 
+test("the quick lookup gives the same answers as reading the whole list", () => {
+  const list = [{ name: "Acme Rail Services Ltd", town: "A" }, { name: "Rail Acme", town: "B" }, { name: "Acme", town: "C" }, { name: "Services Acme Rail", town: "D" }];
+  assert.deepEqual(findSponsor("Acme Rail", list).close.map((s) => s.town), ["A", "C", "D"]);
+  assert.equal(findSponsor("acme", list).match?.town, "C");
+});
+
 test("months are added without spilling into the next one", () => {
   assert.equal(addMonths("2027-08-31", 6), "2028-02-29");
   assert.equal(addMonths("2027-03-31", 12), "2028-03-31");

@@ -1,4 +1,6 @@
-/** Reads what a posting says about nationality, visas, graduation years and pay. Every answer comes with the posting's own words. */
+import { daysBetween } from "./dates.ts";
+
+/** Reads what a posting says about nationality, visas, dates and pay. Every answer comes with the posting's own words. */
 
 /** "needs" is a clear condition. "unclear" is a mention he should read for himself. */
 export type Mention = { level: "needs" | "unclear"; quote: string };
@@ -53,7 +55,7 @@ const UP_TO = (n: number) => `(?:[\\w'/,-]+ ){0,${n}}?`;
 function nationRules(nation: Nation) {
   const other = "(?:(?: ?/ ?| or | and |, )(?:an? )?(?:eu|eea|european|irish|swiss|commonwealth|gcc|saudi|us|australian|canadian|new zealand)\\b)*";
   const noun = "(?:nationals?\\b(?! (?:insurance|security|living|grid|health|average|curriculum|and international|or international|bank))|citizens?\\b|citizenship|nationality|passport)";
-  const who = `\\b${NATIONS[nation]}${other} ${noun}${nation === "UAE" ? "|\\bemiratis?\\b" : ""}`;
+  const who = `\\b${NATIONS[nation]}${other} ${noun}${nation === "UAE" ? "|\\bemiratis?\\b|\\bemirati[sz]ation\\b|\\buaen\\b|إماراتي" : ""}`;
   const person = `(?:${who})`;
   return {
     wider: new RegExp(`\\b${NATIONS[nation]}(?: ?/ ?| or | and |, )(?:an? )?(?:eu|eea|european|irish|swiss|commonwealth|gcc|saudi|us|australian|canadian|new zealand)\\b`),
@@ -78,7 +80,7 @@ const doubtful = (s: string) => NOT_CLEAR.test(plain(s)) || MAY.test(s);
 export function nationality(title: string, text: string, nation: Nation): Mention | null {
   const rules = NATION_RULES[nation];
   const inTitle = rules.mention.exec(plain(title));
-  if (inTitle && !/\bnon[- ]|\ball nationalities\b|\bresidents?\b/.test(plain(title))) return { level: rules.wider.test(plain(title)) ? "unclear" : "needs", quote: title };
+  if (inTitle && !/\bnon[- ]|\ball nationalities\b|\bresidents?\b/.test(plain(title))) return { level: rules.wider.test(plain(title)) || doubtful(title) ? "unclear" : "needs", quote: title };
   return clearest(sentences(text).map((quote) => {
     const s = plain(quote);
     if (!rules.mention.test(s) || NOT_A_RULE.test(s)) return null;
@@ -224,3 +226,42 @@ export function payOf(text: string): Pay | null {
   }
   return yearly ?? other;
 }
+
+const MONTH_NAMES = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+const ON_DAY = `(\\d{1,2})(?:st|nd|rd|th)?(?: of)? (${MONTHS})\\b,?(?: (20\\d\\d))?`;
+const MONTH_FIRST = `(${MONTHS}) (\\d{1,2})(?:st|nd|rd|th)?\\b,?(?: (20\\d\\d))?`;
+const DATE = new RegExp(`\\b(?:(20\\d\\d)-(\\d\\d)-(\\d\\d)|(\\d{1,2})/(\\d{1,2})/(20\\d\\d)|${ON_DAY}|${MONTH_FIRST})`);
+/** A closing date has to come soon after the words, so a start date later in the sentence isn't taken for it. */
+const CLOSES = /\b(?:clos(?:es?|ing) date|clos(?:es?|ing) on|applications? (?:will )?close|deadline|apply (?:by|before)|applications? (?:must be (?:received|submitted) )?by)\b(?: date)?(?: for (?:applications?|this (?:role|job)))?(?: is)?(?: on)?(?: midnight)?:? ?/;
+const LISTED_UNTIL = /\blisted until: /;
+
+/** The day it closes as YYYY-MM-DD, or empty. A date without a year is the next one to come. */
+export function closesOn(text: string, today: string): string {
+  const read = (s: string): string => {
+    const m = DATE.exec(s);
+    if (!m || m.index > 0) return "";
+    const [, y1, m1, d1, d2, m2, y2, d3, name3, y3, name4, d4, y4] = m;
+    const dayOfMonth = Number(d1 ?? d2 ?? d3 ?? d4);
+    const name = name3 ?? name4;
+    const month = name ? MONTH_NAMES.indexOf(name.slice(0, 3)) + 1 : Number(m1 ?? m2);
+    const on = (year: number) => {
+      const d = new Date(Date.UTC(year, month - 1, dayOfMonth));
+      return d.getUTCMonth() === month - 1 && d.getUTCDate() === dayOfMonth ? d.toISOString().slice(0, 10) : "";
+    };
+    const year = Number(y1 ?? y2 ?? y3 ?? y4 ?? 0);
+    if (year) return on(year);
+    const next = on(Number(today.slice(0, 4)));
+    return next && daysBetween(next, today) > 0 ? on(Number(today.slice(0, 4)) + 1) : next;
+  };
+  for (const words of [CLOSES, LISTED_UNTIL])
+    for (const quote of sentences(text)) {
+      const s = plain(quote);
+      const m = words.exec(s);
+      const found = m && read(s.slice(m.index + m[0].length).replace(/^(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?,? /, ""));
+      if (found) return found;
+    }
+  return "";
+}
+
+const GONE = /\bno longer (?:accepting applications|available|open|active|advertised|exists?)\b|\b(?:position|role|job|vacancy) (?:has|is) (?:now )?(?:been )?(?:filled|closed|expired|removed)\b|\bapplications? (?:are|have|is) (?:now )?closed\b/;
+export const saysClosed = (text: string) => sentences(text).some((s) => GONE.test(plain(s)));

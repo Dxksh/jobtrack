@@ -53,6 +53,7 @@ function open(): DatabaseSync {
   for (const [table, column] of [["replies", "reply"], ["preps", "prep"]])
     db.prepare(`update ${table} set ${column} = json_set(${column}, '$.writing', json('false'), '$.error', 'The app closed before this finished. Try again.')
       where json_extract(${column}, '$.writing')`).run();
+  db.exec("delete from checks where json_extract(run, '$.finishedAt') = ''");
   return db;
 }
 
@@ -259,6 +260,7 @@ function records<T extends { id: string }>(table: "companies" | "found" | "check
       const r = get(`select * from ${table} order by position desc limit 1`);
       return r ? read(r) : null;
     },
+    remove: (id: string) => run(`delete from ${table} where id = ?`, id),
     add: (item: Omit<T, "id">) => {
       const id = newId();
       run(`insert into ${table} select ?, coalesce(max(position), 0) + 1, ? from ${table}`, id, JSON.stringify(item));
@@ -272,5 +274,5 @@ function records<T extends { id: string }>(table: "companies" | "found" | "check
   };
 }
 export const { all: companies, add: addCompany, update: updateCompany } = records<Company>("companies", "company");
-export const { all: foundJobs, add: addFound, update: updateFound } = records<FoundJob>("found", "job");
+export const { all: foundJobs, add: addFound, update: updateFound, remove: deleteFound } = records<FoundJob>("found", "job");
 export const { last: lastCheck, add: addCheck, update: updateCheck } = records<Check>("checks", "run");

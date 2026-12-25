@@ -6,12 +6,13 @@ import { today } from "@/lib/dates";
 import * as db from "@/lib/db";
 import { makeDocument, type Document } from "@/lib/documents";
 import type { Draft } from "@/lib/answers";
+import { addToApplications, isDue, startCheck, undoAdd } from "@/lib/find";
 import { asLink } from "@/lib/posting";
 import { refreshRegister, register } from "@/lib/register";
 import { reveal, saveFolder, saveNew } from "@/lib/save";
 import { splitQuestions } from "@/lib/prep";
 import type { Sponsor } from "@/lib/sponsors";
-import { KINDS, STAGES, type Kind, type Stage } from "@/lib/types";
+import { JOB_KINDS, KINDS, STAGES, type Kind, type Stage } from "@/lib/types";
 import { changeLetter, changeLine, changeParagraph, checkFit, draftPreps, shortenCv, shortenReply, suggestPreps, writeCv, writeLetter, writeReply } from "@/lib/work";
 
 const field = (form: FormData, name: string) => String(form.get(name) ?? "").trim();
@@ -151,6 +152,62 @@ export async function saveVisa(form: FormData) {
   const ends = field(form, "ends");
   db.saveVisa({ name: field(form, "name"), ends: /^\d{4}-\d\d-\d\d$/.test(ends) ? ends : "" });
   refresh();
+}
+
+// Find jobs
+const lines = (form: FormData, name: string) =>
+  field(form, name).split("\n").map((l) => l.trim()).filter((l, i, all) => l && all.findIndex((x) => x.toLowerCase() === l.toLowerCase()) === i);
+
+export async function saveWants(form: FormData) {
+  const roles = lines(form, "roles");
+  const places = lines(form, "places");
+  const kinds = JOB_KINDS.filter((k) => form.getAll("kinds").includes(k));
+  if (!roles.length || !places.length || !kinds.length) return;
+  const first = !db.wants();
+  db.saveWants({ roles, places, kinds, minPay: Number(field(form, "minPay").replace(/[^\d]/g, "")) || 0, online: form.has("online") });
+  if (first) startCheck();
+  refresh();
+}
+
+export async function checkForJobs() {
+  startCheck();
+  refresh();
+}
+
+/** Run when Home or Find jobs is opened. The first opening of the day starts the check. */
+export async function checkIfDue() {
+  if (isDue()) startCheck();
+  refresh();
+}
+
+/** Returns the new application, so the page can link to it. */
+export async function addFound(id: string): Promise<string> {
+  let made = "";
+  addToApplications(id, (jobId) => {
+    made = jobId;
+    checkFit(jobId);
+  });
+  refresh();
+  return made;
+}
+
+export async function undoFound(id: string) {
+  undoAdd(id);
+  refresh();
+}
+
+const setFound = (id: string, change: Parameters<typeof db.updateFound>[1]) => {
+  if (db.foundJobs().some((j) => j.id === id)) db.updateFound(id, change);
+  refresh();
+};
+export async function dismissFound(id: string) {
+  setFound(id, { status: "dismissed" });
+}
+export async function restoreFound(id: string) {
+  setFound(id, { status: "open" });
+}
+export async function showHidden(id: string) {
+  setFound(id, { shown: true });
 }
 
 // Cover letter

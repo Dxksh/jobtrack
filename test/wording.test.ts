@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { appearsIn } from "../lib/visa.ts";
-import { clearance, graduation, nationality, payOf, permanentRight, sentences, sponsorship } from "../lib/wording.ts";
+import { clearance, closesOn, graduation, nationality, payOf, permanentRight, saysClosed, sentences, sponsorship } from "../lib/wording.ts";
 
 const each = <T>(cases: [string, T][], read: (text: string) => T) => {
   for (const [text, wanted] of cases) assert.deepEqual(read(text), wanted, text);
@@ -61,6 +61,8 @@ test("a scheme for UAE Nationals is found in the title or the posting", () => {
     ["We are based in the UAE.", "no"],
   ], (t) => nationality("", t, "UAE")?.level ?? "no");
   assert.deepEqual(nationality("Graduate Trainee (UAE Nationals)", "Join us in Dubai.", "UAE"), { level: "needs", quote: "Graduate Trainee (UAE Nationals)" });
+  for (const title of ["Junior Designer UAEN", "Data Graduate (Emiratization)", "Graduate Engineer إماراتيين", "UAE National Graduate Programme"]) assert.equal(nationality(title, "", "UAE")?.level, "needs", title);
+  assert.equal(nationality("Graduate Programme (UAE Nationals Preferred)", "", "UAE")?.level, "unclear");
   assert.equal(nationality("Graduate Trainee", "Join us in Dubai.", "UAE"), null);
 });
 
@@ -149,4 +151,30 @@ test("yearly pay in pounds is read, and other amounts are not mistaken for it", 
     ["A competitive salary.", null],
   ], range);
   assert.equal(payOf("Pay is £16.50 per hour.")?.said, "£16.50 per hour");
+});
+
+test("closing dates", () => {
+  each([
+    ["Closing date: 9 January 2027", "2027-01-09"],
+    ["Applications close on Friday 15th January.", "2027-01-15"],
+    ["Apply by January 31, 2027.", "2027-01-31"],
+    ["Deadline: 04/01/2027", "2027-01-04"],
+    ["The closing date for applications is 2027-02-01.", "2027-02-01"],
+    ["Job: Engineer\nListed until: 2027-03-01", "2027-03-01"],
+    ["Listed until: 2027-03-01\nClosing date: 9 January 2027", "2027-01-09"],
+    ["The programme starts on 1 September 2027.", ""],
+    ["Closing date: when filled. The programme starts 1 September 2027.", ""],
+    ["Closing date: 45 January 2027", ""],
+  ], (t) => closesOn(t, "2026-12-22"));
+});
+
+test("a page that says the job has gone", () => {
+  each([
+    ["This job is no longer available.", true],
+    ["Sorry, this position has been filled.", true],
+    ["We are no longer accepting applications for this role.", true],
+    ["Applications are now closed.", true],
+    ["We close applications early if we have enough.", false],
+    ["You will help close deals.", false],
+  ], saysClosed);
 });

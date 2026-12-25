@@ -1,0 +1,198 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { after, beforeEach, test } from "node:test";
+import { addMonths, today } from "../lib/dates.ts";
+import type { Listed } from "../lib/online.ts";
+import { LinkError } from "../lib/posting.ts";
+
+const folder = mkdtempSync(path.join(tmpdir(), "jobtrack-test-"));
+process.env.JOBTRACK_DATA = folder;
+process.env.JOBTRACK_DEMO = "1";
+writeFileSync(path.join(folder, "sponsors.json"), JSON.stringify({ date: today(), sponsors: [{ name: "Ashlar Rail Ltd", town: "Leeds" }, { name: "Tidewell Water Holdings", town: "Hull" }] }));
+const db = await import("../lib/db.ts");
+const { addToApplications, findings, isDue, openPostings, runCheck, undoAdd } = await import("../lib/find.ts");
+after(() => rmSync(folder, { recursive: true, force: true }));
+
+const listed = (title: string, company: string, more: Partial<Listed> = {}): Listed =>
+  ({ title, company, places: ["Leeds, UK"], url: `https://${company.toLowerCase().replace(/\W/g, "")}.example/${encodeURIComponent(title)}`, ref: `${company}-${title}`, type: "", pay: "", posted: "", ...more });
+const words = (title: string, extra = "") => `${title}\nYou will build software in Python and SQL with other developers. ${extra}`;
+type Pages = Record<string, string | LinkError>;
+/** Runs a check against a pretend search and pretend pages, and returns the pages it opened. */
+async function check(jobs: Listed[], pages: Pages = {}, { error = "", gone = [] as string[] } = {}) {
+  const opened: string[] = [];
+  await runCheck({
+    search: async () => ({ jobs, error }), gone: async () => new Set(gone), register: async () => {}, wait: async () => {},
+    read: async (url) => {
+      opened.push(url);
+      const job = jobs.find((j) => j.url === url);
+      const page = pages[job?.title ?? ""] ?? words(job?.title ?? "");
+      if (page instanceof LinkError) throw page;
+      return page;
+    },
+  });
+  return opened;
+}
+const titles = (list: { title: string }[]) => list.map((j) => j.title).sort();
+
+beforeEach(() => {
+  for (const j of db.foundJobs()) db.deleteFound(j.id);
+  for (const j of db.jobs()) db.deleteJob(j.id);
+  db.saveWants({ roles: ["Software engineer", "Data analyst"], places: ["Leeds", "Rest of the UK"], kinds: ["scheme", "permanent"], minPay: 30_000 });
+});
+
+test("a check keeps what fits, opens it, and says what it did", async () => {
+  await check([listed("Graduate Software Engineer", "Ashlar Rail"), listed("Senior Software Engineer", "Ashlar Rail"), listed("Nurse", "Tidewell Water")]);
+  const f = findings()!;
+  assert.deepEqual(titles(f.worth), ["Graduate Software Engineer"]);
+  assert.equal(f.worth[0].when, "new today");
+  assert.match(f.worth[0].sponsor, /^On the sponsor register; the posting doesn’t mention sponsorship/);
+  assert.deepEqual([f.check!.seen, f.check!.companies], [3, 2]);
+  assert.ok(f.check!.finishedAt && !f.running);
+  assert.equal(isDue(), false);
+});
+
+test("the same job in several places is one job, with the link for the place he likes best", async () => {
+  const near = listed("Graduate Software Engineer, Leeds", "Ashlar Rail");
+  await check([listed("Graduate Software Engineer, Hull", "Ashlar Rail Ltd", { places: ["Hull, UK"] }), near, listed("Graduate Data Analyst", "Ashlar Rail")]);
+  const f = findings()!;
+  assert.equal(f.worth.length, 2);
+  const job = f.worth.find((j) => /Software/.test(j.title))!;
+  assert.equal(job.url, near.url);
+  assert.equal(job.place, "Leeds, UK");
+});
+
+test("a title that names every city is still one job", async () => {
+  await check([listed("Graduate Software Engineer (Edinburgh/Glasgow)", "Ashlar Rail", { places: ["Glasgow, Scotland, United Kingdom"] }), listed("Graduate Software Engineer (Edinburgh/Glasgow)", "Ashlar Rail", { places: ["Edinburgh, Scotland, United Kingdom"] })]);
+  assert.equal(findings()!.worth.length, 1);
+});
+
+test("a job is opened once, and a second check doesn’t bring back one he turned down", async () => {
+  const jobs = [listed("Graduate Software Engineer", "Ashlar Rail"), listed("Graduate Data Analyst", "Tidewell Water")];
+  assert.equal((await check(jobs)).length, 2);
+  db.updateFound(findings()!.worth.find((j) => /Data/.test(j.title))!.id, { status: "dismissed" });
+  assert.deepEqual(await check([...jobs, listed("Junior Software Engineer", "Harrow and Pike")]), [listed("Junior Software Engineer", "Harrow and Pike").url]);
+  assert.deepEqual(titles([...findings()!.worth, ...findings()!.rest]), ["Graduate Software Engineer", "Junior Software Engineer"]);
+});
+
+test("a job already in Applications is left out, and a similar one says so", async () => {
+  const id = db.addJob("text", "");
+  db.updateJob(id, { title: "Graduate Software Engineer", company: "Ashlar Rail Ltd" });
+  await check([listed("Graduate Software Engineer", "Ashlar Rail"), listed("Graduate Software Engineer 2027", "Ashlar Rail")]);
+  const f = findings()!;
+  assert.deepEqual(titles(f.worth), ["Graduate Software Engineer 2027"]);
+  assert.match(f.worth[0].note, /may already have this one/);
+});
+
+test("a hidden job shows its sentence, and comes back when he asks", async () => {
+  await check([listed("Graduate Software Engineer", "Ashlar Rail")], { "Graduate Software Engineer": words("Graduate Software Engineer", "You must be a British national.") });
+  const f = findings()!;
+  assert.equal(f.worth.length, 0);
+  assert.deepEqual(f.hidden.map((h) => [h.say, h.quote]), [["Only for British nationals", "You must be a British national."]]);
+  db.updateFound(f.hidden[0].id, { shown: true });
+  assert.equal(findings()!.hidden.length, 0);
+  assert.match(findings()!.worth[0].warnings[0].say, /Only for British nationals/);
+});
+
+test("a posting that won’t open stays on the list, and one that has gone doesn’t", async () => {
+  await check([listed("Graduate Software Engineer", "Ashlar Rail"), listed("Graduate Data Analyst", "Tidewell Water"), listed("Junior Developer", "Harrow and Pike")], {
+    "Graduate Software Engineer": new LinkError("no", "unreadable"), "Graduate Data Analyst": new LinkError("gone", "gone"), "Junior Developer": "Welcome to our careers page. See every vacancy.",
+  });
+  const all = [...findings()!.worth, ...findings()!.rest];
+  assert.deepEqual(titles(all), ["Graduate Software Engineer", "Junior Developer"]);
+  assert.ok(all.every((j) => /^Couldn’t open the posting/.test(j.note)));
+});
+
+test("a closing date is read, and a job past it is left out", async () => {
+  const job = listed("Graduate Software Engineer", "Ashlar Rail");
+  await check([job, listed("Graduate Data Analyst", "Tidewell Water")], {
+    "Graduate Software Engineer": words(job.title, `\nClosing date: ${addMonths(today(), 1)}`), "Graduate Data Analyst": words("Graduate Data Analyst", `\nClosing date: ${addMonths(today(), -1)}`),
+  });
+  assert.deepEqual(findings()!.worth.map((j) => [j.title, j.closes]), [[job.title, addMonths(today(), 1)]]);
+});
+
+test("a job the search says was taken down is closed", async () => {
+  await check([listed("Graduate Software Engineer", "Ashlar Rail")]);
+  await check([], {}, { gone: ["Ashlar Rail-Graduate Software Engineer"] });
+  assert.equal(findings()!.worth.length, 0);
+});
+
+test("when the search fails, the old list stays and the page can say why", async () => {
+  await check([listed("Graduate Software Engineer", "Ashlar Rail")]);
+  await check([], {}, { error: "The online job search couldn’t be reached." });
+  const f = findings()!;
+  assert.equal(f.worth.length, 1);
+  assert.deepEqual(f.problems, [{ name: "career-ops online search", error: "The online job search couldn’t be reached." }]);
+});
+
+test("only ten are shown as worth a look, best first, and old ones go to the rest", async () => {
+  await check([...Array.from({ length: 12 }, (_, i) => listed(`Graduate Software Engineer ${"ABCDEFGHIJKL"[i]}`, `Firm ${i}`)), listed("Graduate Data Analyst", "Ashlar Rail", { posted: addMonths(today(), -8) })]);
+  const f = findings()!;
+  assert.deepEqual([f.worth.length, f.rest.length], [10, 3]);
+  assert.equal(f.rest.at(-1)!.title, "Graduate Data Analyst");
+});
+
+test("nothing is due without preferences, or with the search switched off", () => {
+  db.saveWants({ ...db.wants()!, online: false });
+  assert.equal(isDue(), false);
+});
+
+test("adding makes an application, and Undo takes it away again", async () => {
+  await check([listed("Graduate Software Engineer", "Ashlar Rail")]);
+  const id = findings()!.worth[0].id;
+  let checked = "";
+  addToApplications(id, (jobId) => { checked = jobId; });
+  addToApplications(id, () => assert.fail("added twice"));
+  const [job] = db.jobs();
+  assert.deepEqual([job.title, job.company, job.stage, checked], ["Graduate Software Engineer", "Ashlar Rail", "To apply", job.id]);
+  assert.equal(findings()!.worth.length, 0);
+  undoAdd(id);
+  assert.equal(db.jobs().length, 0);
+  assert.equal(findings()!.worth.length, 1);
+});
+
+test("one page at a time from each site, and a site that refuses is left alone", async () => {
+  let open = 0, most = 0;
+  const seen: string[] = [];
+  const read = async (url: string) => {
+    seen.push(url);
+    const slow = url.includes("slow.example");
+    if (slow) most = Math.max(most, ++open);
+    await new Promise((r) => setTimeout(r, 5));
+    if (slow) open--;
+    if (url.includes("refuses.example")) throw new LinkError("no", "refused");
+    if (url.includes("busy.example")) throw new LinkError("no", "busy");
+    return "Engineer";
+  };
+  const jobs = ["slow", "refuses", "busy"].flatMap((site) => [1, 2, 3].map((n) => ({ id: `${site}${n}`, title: "Engineer", url: `https://${site}.example/${n}` })));
+  const r = await openPostings(jobs, { read, wait: async () => {} });
+  assert.equal(most, 1);
+  assert.equal(seen.filter((u) => u.includes("refuses")).length, 1);
+  assert.equal(seen.filter((u) => u.includes("busy")).length, 1);
+  assert.equal(r.get("slow3")!.posting, "Engineer");
+  assert.ok(r.get("refuses3")!.unopened);
+  assert.equal(r.get("busy3"), undefined, "tried again tomorrow");
+});
+
+test("companies that share a job site count as one site", async () => {
+  const seen: string[] = [];
+  const read = async (url: string) => { seen.push(url); throw new LinkError("no", "busy"); };
+  const jobs = ["https://one.wd3.jobsite.example/1", "https://two.wd5.jobsite.example/2", "https://jobs.one.co.uk/3", "https://jobs.two.co.uk/4"].map((url) => ({ id: url, title: "Engineer", url }));
+  const busy = new Set<string>();
+  await openPostings(jobs, { read, wait: async () => {} }, { busy });
+  assert.deepEqual(seen.sort(), [jobs[2].url, jobs[3].url, jobs[0].url].sort());
+  assert.deepEqual([...busy].sort(), ["jobsite.example", "one.co.uk", "two.co.uk"]);
+});
+
+test("a site that says it has had too many requests is left alone for the day", async () => {
+  const job = listed("Graduate Software Engineer", "Ashlar Rail");
+  await check([job], { [job.title]: new LinkError("no", "busy") });
+  assert.match(findings()!.worth[0].note, /hasn’t been opened yet/);
+  assert.deepEqual(await check([job]), []);
+});
+
+test("of two equal jobs, the one whose posting was read comes first", async () => {
+  await check([listed("Graduate Software Engineer", "Ashlar Rail"), listed("Graduate Software Developer", "Ashlar Rail Ltd", { url: "https://other.example/2" })], { "Graduate Software Engineer": new LinkError("no", "unreadable") });
+  assert.deepEqual(findings()!.worth.map((j) => j.title), ["Graduate Software Developer", "Graduate Software Engineer"]);
+});

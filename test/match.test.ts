@@ -11,7 +11,7 @@ const WANTS: Wants = {
   minPay: 30_000,
 };
 const ABOUT = { visaEnds: "2028-06-30", graduated: 2025, today: "2026-12-22", rules: [] };
-const job = (change: Partial<Parameters<typeof judge>[0]> = {}) => ({ title: "Graduate Software Engineer", places: ["Leeds, United Kingdom"], type: "", posting: "", ...change });
+const job = (change: Partial<Parameters<typeof judge>[0]> = {}) => ({ title: "Graduate Software Engineer", places: ["Leeds, United Kingdom"], type: "", pay: "", posted: "", posting: "", ...change });
 const kept = (change: Partial<Parameters<typeof judge>[0]> = {}, about = ABOUT): Judged => {
   const j = judge(job(change), WANTS, about);
   if ("dropped" in j) assert.fail(`dropped: ${j.dropped}`);
@@ -34,6 +34,10 @@ test("titles are matched to the roles he typed", () => {
     ["Early Careers Program", "early careers"], ["Forward Deployed Engineer - New Grad", "early careers"], ["Graduate Development Programme - Technology", "technology"],
     ["Analyst", undefined], ["Associate", undefined], ["AI Sales Executive", undefined], ["AI Sales Engineer", undefined], ["Graduate Recruitment Consultant", undefined],
     ["Graduate Civil Engineering Scheme", undefined], ["Digital Marketing Graduate", undefined], ["Business Developer", undefined], ["Production Operative", undefined],
+    ["Graduate Quantity Surveyor", undefined], ["Graduate Acoustic Consultant", undefined], ["Junior Hydrogeology Consultant", undefined], ["Junior Cost Consultant", undefined],
+    ["Equities (Sales and Trading) Quantitative Strats Internship", "finance"], ["Sales Analyst", undefined],
+    ["Software Engineer Graduate Apprenticeship", undefined], ["Undergraduate Software Placement", undefined], ["PhD Graduate Consultant", undefined], ["Graduate Consultant, MSc or PhD", "consulting"],
+    ["Early Careers Talent Community", undefined], ["Early Careers - Register your interest", undefined], ["Graduate Field Service Trainee", undefined],
   ];
   for (const [title, wanted] of cases) assert.equal(role(title), wanted, title);
 });
@@ -47,6 +51,19 @@ test("product development means technology products", () => {
   assert.equal(role("Product Development Technologist, Food"), undefined);
   assert.equal(role("Product Development Associate", "You will taste recipes, test ingredients and check packaging."), undefined);
   assert.equal(role("Product Development Associate", "You will plan our app with software engineers, and test the packaging of releases."), "product");
+});
+
+test("a scheme or a plain consultant job is placed by how much technology its posting mentions", () => {
+  const grade = (title: string, text: string) => roleOf(title, text, WANTS.roles)?.grade;
+  const tech = "You will learn Python and SQL, build software in the cloud, and work with developers.";
+  const other = "You will visit customers and learn how our depots run.";
+  assert.equal(grade("Graduate Scheme", ""), null);
+  assert.equal(grade("Graduate Scheme", tech), 0.85);
+  assert.equal(grade("Graduate Scheme", other), 0.3);
+  assert.equal(grade("Graduate Consultant", tech), 1);
+  assert.equal(grade("Graduate Consultant", other), 0.3);
+  assert.equal(grade("Graduate Consultant", ""), null);
+  assert.equal(grade("Graduate Technology Consultant", other), 1);
 });
 
 test("finance roles need Python or SQL, once the posting is known", () => {
@@ -64,6 +81,12 @@ test("places", () => {
   assert.deepEqual(place("Remote - UK"), [0.9, true]);
   assert.deepEqual(place("Toronto, Canada"), [0.9, false]);
   assert.deepEqual(place("Remote, Worldwide"), [0.8, null]);
+  assert.deepEqual(place("Remote"), [0.5, null]);
+  assert.deepEqual(place("Leeds · United Kingdom"), [1, true]);
+  assert.deepEqual(place("Europe-Remote"), [0.8, null]);
+  assert.equal(place("Poland - Warsaw; Remote"), null, "remote inside another country");
+  assert.equal(place("Latinoamérica; Remote"), null);
+  assert.deepEqual(placeOf(["Zürich, Switzerland"], ["Zurich"])?.grade, 1);
   assert.deepEqual(place("Paris, France", "London"), [0.9, true]);
   assert.deepEqual(place("New York / London"), [0.9, true]);
   assert.deepEqual(place("London, Paris, France"), [0.9, true]);
@@ -129,6 +152,16 @@ test("warnings keep the job on the list", () => {
   assert.deepEqual(kept({}, { ...ABOUT, rules } as never).warnings, [{ say: "They ask about past visas.", link: "https://example.com" }]);
 });
 
+test("an old posting goes last with a warning, and a very old one is dropped", () => {
+  const old = (posted: string) => judge({ ...job(), posted }, WANTS, ABOUT);
+  assert.deepEqual(old("2024-11-01"), { dropped: "old" });
+  const may = old("2026-05-01") as Judged;
+  assert.equal(may.lower, true);
+  assert.match(may.warnings[0].say, /posted in May 2026/);
+  assert.equal((old("2026-11-01") as Judged).lower, false);
+  assert.equal((old("") as Judged).lower, false);
+});
+
 test("only a graduation year that leaves him out moves a job down", () => {
   assert.equal(kept({ posting: "You must be graduating in 2026." }).lower, true);
   assert.equal(kept({ posting: "You need SC clearance." }).lower, false);
@@ -140,6 +173,7 @@ test("a permanent job that pays too little to sponsor has a warning", () => {
   assert.ok(!low({ posting: "Salary: £32,000 to £39,000 a year." }));
   assert.ok(!low({ posting: "Salary: £39,000 a year." }));
   assert.ok(!low({ posting: "A competitive salary." }));
+  assert.ok(low({ pay: "£31,000 a year" }), "pay the source gave");
   assert.ok(!low({ title: "Software Internship", posting: "Salary: £25,000 a year." }));
   assert.ok(!low({ places: ["Toronto"], posting: "Salary: £25,000 a year." }));
 });
@@ -147,6 +181,8 @@ test("a permanent job that pays too little to sponsor has a warning", () => {
 test("sponsorship only matters in the UK, for jobs that outlast the visa", () => {
   assert.equal(kept({}).sponsorship.matters, true);
   assert.equal(kept({ places: ["Toronto"] }).sponsorship.matters, false);
+  assert.equal(kept({ places: ["Toronto"] }).abroad, true);
+  assert.equal(kept({}).abroad, false);
   assert.equal(kept({ title: "Software Engineer", posting: "A 12-month fixed-term contract." }).sponsorship.matters, false);
   assert.equal(kept({ title: "Software Engineer", posting: "A 24-month fixed-term contract." }).sponsorship.matters, true);
   assert.equal(kept({ title: "Software Engineer", posting: "A fixed-term contract." }).sponsorship.matters, true);

@@ -5,7 +5,7 @@ import { byBest, label, preferences } from "../lib/rate.ts";
 
 const best: Judged = {
   role: { name: "software", grade: 1, sponsorPay: 38_290 }, place: { name: "London", grade: 1, uk: true }, kind: { name: "scheme", label: "Graduate scheme", grade: 1, months: 0 },
-  pay: { said: "£40,000", low: 40_000, high: 40_000 }, sponsorship: { says: "offers", quote: "We sponsor", matters: true }, warnings: [], hidden: null, lower: false,
+  pay: { said: "£40,000", low: 40_000, high: 40_000 }, sponsorship: { says: "offers", quote: "We sponsor", matters: true }, warnings: [], hidden: null, lower: false, abroad: false,
 };
 const rate = (change: Partial<Judged> = {}, register: Parameters<typeof preferences>[1] = "listed") => preferences({ ...best, ...change }, register, 30_000);
 const says = (s: Judged["sponsorship"]["says"], matters = true) => ({ sponsorship: { says: s, quote: "", matters } });
@@ -40,6 +40,13 @@ test("sponsorship that doesn’t matter is left out without being called missing
   assert.ok(!r.parts.some((p) => p.name === "Sponsorship"));
 });
 
+test("a job abroad doesn’t beat the same job in the UK, as it can’t keep him here", () => {
+  const abroad = rate({ ...says("silent", false), abroad: true });
+  assert.equal(abroad.score, 85);
+  assert.ok(abroad.score! < rate(says("silent")).score!);
+  assert.deepEqual(abroad.missing, []);
+});
+
 test("pay is judged from the lower end", () => {
   const pay = (low: number, high = low) => rate({ pay: { said: "", low, high } }).score;
   assert.equal(pay(38_290), 100);
@@ -54,6 +61,8 @@ test("the label needs both ratings", () => {
 });
 
 test("jobs with a graduation year that leaves him out come last", () => {
-  const list = [{ score: 95, lower: true }, { score: 60, lower: false }, { score: 80, lower: false }];
+  const list = [{ score: 95, lower: true, missing: [] }, { score: 60, lower: false, missing: [] }, { score: 80, lower: false, missing: [] }];
   assert.deepEqual(list.sort(byBest).map((j) => j.score), [80, 60, 95]);
+  const sure = [{ score: 90, lower: false, missing: ["role", "pay"] }, { score: 90, lower: false, missing: [] }];
+  assert.equal(sure.sort(byBest)[0].missing.length, 0, "a tie goes to the job we know more about");
 });

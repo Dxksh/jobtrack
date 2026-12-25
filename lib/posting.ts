@@ -3,9 +3,17 @@ import http from "node:http";
 import https from "node:https";
 import { BlockList, isIP, type LookupFunction } from "node:net";
 import { createGunzip } from "node:zlib";
+import { saysClosed } from "./wording.ts";
 
+export type LinkProblem = "gone" | "busy" | "refused" | "unreachable" | "unreadable";
 /** A problem worded for the person using the app. */
-export class LinkError extends Error {}
+export class LinkError extends Error {
+  problem: LinkProblem;
+  constructor(message: string, problem: LinkProblem) {
+    super(message);
+    this.problem = problem;
+  }
+}
 
 const TIMEOUT_MS = 20_000;
 const MOST_REDIRECTS = 8;
@@ -218,7 +226,7 @@ function get(url: URL, signal: AbortSignal): Promise<Page> {
 }
 
 /** Opens a page and follows its redirects, but only ever to public websites, never to this Mac or its network. */
-export async function openPublic(link: string, read = get): Promise<Page> {
+export async function openPublic(link: string, read = get): Promise<Page & { url: string }> {
   const signal = AbortSignal.timeout(TIMEOUT_MS);
   let url = new URL(link);
   for (let i = 0; i <= MOST_REDIRECTS; i++) {
@@ -227,26 +235,29 @@ export async function openPublic(link: string, read = get): Promise<Page> {
     const host = url.hostname.replace(/^\[|\]$/g, "");
     if (isIP(host) && isPrivate(host)) throw new Error(`${host} is not a public website`);
     const page = await read(url, signal);
-    if (page.status < 300 || page.status >= 400 || !page.location) return page;
+    if (page.status < 300 || page.status >= 400 || !page.location) return { ...page, url: url.href };
     url = new URL(page.location, url);
   }
   throw new Error("Too many redirects");
 }
 
 /** Opens a link and returns the job description on it. No AI is involved. */
-export async function readLink(link: string): Promise<string> {
+export async function readLink(link: string, open: (link: string) => ReturnType<typeof openPublic> = openPublic): Promise<string> {
   const paste = "Paste the job description below instead.";
-  let page: Page;
+  let page: Awaited<ReturnType<typeof openPublic>>;
   try {
-    page = await openPublic(link);
+    page = await open(link);
   } catch (e) {
     console.error(e);
-    throw new LinkError(`That link didn’t open. ${paste}`);
+    throw new LinkError(`That link didn’t open. ${paste}`, "unreachable");
   }
-  if (page.status === 404 || page.status === 410) throw new LinkError("That page doesn’t exist any more, so the job may have closed. If you have the description, paste it below.");
-  if (page.status === 429) throw new LinkError("That site says it’s had too many requests. Try again in a few minutes, or paste the job description below.");
-  if (page.status !== 200) throw new LinkError(`That site won’t let Jobtrack read the page. ${paste}`);
+  const gone = () => new LinkError("That page doesn’t exist any more, so the job may have closed. If you have the description, paste it below.", "gone");
+  // Greenhouse sends a closed job to the company's job list, with this on the end.
+  if (page.status === 404 || page.status === 410 || new URL(page.url).searchParams.get("error") === "true") throw gone();
+  if (page.status === 429) throw new LinkError("That site says it’s had too many requests. Try again in a few minutes, or paste the job description below.", "busy");
+  if (page.status !== 200) throw new LinkError(`That site won’t let Jobtrack read the page. ${paste}`, "refused");
   const posting = page.html && findPosting(page.html);
-  if (!posting) throw new LinkError(`Jobtrack couldn’t find one job description on that page. ${paste}`);
+  if (!posting && saysClosed(toText(page.html))) throw gone();
+  if (!posting) throw new LinkError(`Jobtrack couldn’t find one job description on that page. ${paste}`, "unreadable");
   return posting;
 }

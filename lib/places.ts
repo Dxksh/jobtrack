@@ -1,5 +1,6 @@
 /** Works out where a job is from the place a job site gives, such as "London, United Kingdom" or "Remote - UK". */
 
+const flat = (s: string) => s.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 const words = (list: string) => list.split("|").map((w) => w.trim()).join("|");
 const UK = /\b(uk|gb|gbr|united kingdom|great britain|england|scotland|wales|northern ireland)\b/;
 /** Enough to recognise a place given without its country. */
@@ -21,19 +22,19 @@ const CITIES_ABROAD = new RegExp(`\\b(${words(`dubai|abu dhabi|sharjah|riyadh|je
   atlanta|miami|denver|toronto|vancouver|montreal|dublin|paris|berlin|munich|frankfurt|hamburg|amsterdam|rotterdam|brussels|zurich|geneva|madrid|barcelona|lisbon|
   milan|rome|vienna|prague|warsaw|krakow|wroclaw|budapest|bucharest|sofia|athens|stockholm|copenhagen|oslo|helsinki|tel aviv|cairo|nairobi|lagos|cape town|
   johannesburg|mumbai|bangalore|bengaluru|hyderabad|pune|chennai|gurgaon|gurugram|noida|delhi|manila|jakarta|kuala lumpur|bangkok|hong kong|shanghai|beijing|
-  shenzhen|taipei|tokyo|osaka|seoul|sydney|melbourne|brisbane|auckland|sao paulo|são paulo|mexico city|buenos aires|bogota`)})\\b`);
+  shenzhen|taipei|tokyo|osaka|seoul|sydney|melbourne|brisbane|auckland|sao paulo|mexico city|buenos aires|bogota|latinoamerica|latam|latin america|north america|apac`)})\\b`);
 
 /** Every country's English name except the UK's. */
 const COUNTRIES = (() => {
   const names = new Intl.DisplayNames("en", { type: "region", fallback: "none" });
   const letters = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
   const all = letters.flatMap((a) => letters.map((b) => a + b)).filter((c) => !["GB", "UK", "EU", "UN"].includes(c)).map((c) => names.of(c)).filter((n) => n !== undefined);
-  return new RegExp(`\\b(${all.map((n) => n.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})\\b`);
+  return new RegExp(`\\b(${all.map((n) => flat(n).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})\\b`);
 })();
 
 export type Country = "uk" | "abroad" | "unknown";
-function countryOf(place: string): Country {
-  const p = place.toLowerCase().replace(/u\.k\.?/g, "uk");
+export function countryOf(place: string): Country {
+  const p = flat(place).replace(/u\.k\.?/g, "uk");
   const rest = p.replace(/\bnorthern ireland\b/g, "");
   if (COUNTRIES.test(rest) || STATES.test(rest) || STATE_CODES.test(place)) return UK.test(p.replace(/\bnew south wales\b/g, "")) ? "uk" : "abroad";
   if (UK.test(p) || UK_TOWNS.test(p)) return "uk";
@@ -49,12 +50,12 @@ function isNamesake(place: string, town: string): boolean {
 const REMOTE = /\bremote\b|\bwork(?:ing)? from home\b|\bhome[- ]based\b|\banywhere\b|\bworldwide\b/;
 const ANY_REGION = /\b(emea|europe|global|worldwide|anywhere|international)\b/;
 /** How much he wants each sort of place. */
-const GRADE = { first: 1, named: 0.9, remoteUk: 0.9, remoteAnywhere: 0.8, restOfUk: 0.7 };
+const GRADE = { first: 1, named: 0.9, remoteUk: 0.9, remoteAnywhere: 0.8, restOfUk: 0.7, remoteSomewhere: 0.5 };
 
 /** `grade` is null when it isn't clear where the job is, and so is `uk` when that could be anywhere. */
 export type Place = { name: string; grade: number | null; uk: boolean | null };
 
-const key = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+const key = (s: string) => flat(s).replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
 /** The place he'd like best out of those the job offers, or null when he hasn't listed any of them. */
 export function placeOf(places: string[], wanted: string[]): Place | null {
@@ -70,14 +71,17 @@ export function placeOf(places: string[], wanted: string[]): Place | null {
   const cities = wants.filter((w) => !w.remoteUk && !w.remoteAnywhere && !w.restOfUk);
   const wantsUk = wants.some((w) => w.restOfUk || w.inUk);
 
-  const offered = places.flatMap((p) => p.split(/[;|•]|\s\/\s|\s+or\s+/)).map((p) => p.trim()).filter(Boolean);
+  const offered = places.flatMap((p) => p.split(/[;|•·]|\s\/\s|\s+or\s+/)).map((p) => p.trim()).filter(Boolean);
   if (!offered.length) return { name: "", grade: null, uk: null };
+  const alsoAbroad = offered.some((p) => countryOf(p) === "abroad");
   const found = offered.map((name): Place | null => {
     const country = countryOf(name);
-    const s = name.toLowerCase();
+    const s = flat(name);
     if (REMOTE.test(s)) {
       if (country === "uk" && wants.some((w) => w.remoteUk || w.remoteAnywhere)) return { name, grade: GRADE.remoteUk, uk: true };
-      if (country === "unknown" && wants.some((w) => w.remoteAnywhere)) return { name, grade: GRADE.remoteAnywhere, uk: null };
+      // "Remote" beside a place abroad means remote there.
+      if (country === "unknown" && alsoAbroad && !ANY_REGION.test(s)) return null;
+      if (country === "unknown" && wants.some((w) => w.remoteAnywhere)) return { name, grade: ANY_REGION.test(s) ? GRADE.remoteAnywhere : GRADE.remoteSomewhere, uk: null };
       if (country === "unknown" && !ANY_REGION.test(s) && wants.some((w) => w.remoteUk)) return { name, grade: null, uk: null };
     }
     const city = cities.find((c) => ` ${key(name)} `.includes(` ${c.name} `) && !(c.inUk && isNamesake(name, c.name)));

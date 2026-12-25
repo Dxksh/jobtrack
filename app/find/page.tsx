@@ -1,0 +1,81 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { checkForJobs } from "@/app/actions";
+import { Submit, Watch } from "@/components/bits";
+import { FoundLists, StartCheck } from "@/components/found";
+import { WantsForm } from "@/components/wants-form";
+import { fullDay, shortDay, today } from "@/lib/dates";
+import { findings, isDue } from "@/lib/find";
+import { KIND_LABELS, type Check, type Wants } from "@/lib/types";
+
+export const metadata: Metadata = { title: "Find jobs" };
+
+const many = (n: number, one: string, more = `${one}s`) => `${n.toLocaleString("en-GB")} ${n === 1 ? one : more}`;
+const few = (list: string[]) => (list.length <= 3 ? list.join(", ") : `${list.slice(0, 2).join(", ")} and ${list.length - 2} more`);
+
+function checkedText(c: Check): string {
+  const on = c.finishedAt.slice(0, 10) === today() ? "" : ` on ${shortDay(c.finishedAt)}`;
+  return `Checked ${many(c.seen, "job")} at ${many(c.companies, "company", "companies")}${on} at ${c.finishedAt.slice(11).replace(/^0/, "")}`;
+}
+
+function LookingFor({ wants }: { wants: Wants }) {
+  return (
+    <div className="looking">
+      <span>Looking for</span>
+      <ul>
+        <li>{few(wants.kinds.map((k) => KIND_LABELS[k]))}</li>
+        <li>{few(wants.roles)}</li>
+        <li>{few(wants.places)}</li>
+        {wants.minPay > 0 && <li>£{wants.minPay.toLocaleString("en-GB")} or more</li>}
+      </ul>
+      <Link className="text" href="/profile#looking">Change</Link>
+    </div>
+  );
+}
+
+function Checking({ check }: { check: Check }) {
+  const share = check.total ? check.done / check.total : 0;
+  // Searching is the shorter part, so it fills the first third of the bar.
+  const width = check.step === "search" ? share / 3 : (1 + 2 * share) / 3;
+  return (
+    <section className="card checking">
+      <h2>Checking for new jobs</h2>
+      <div className="bar" aria-hidden="true"><i style={{ width: `${Math.round(100 * width)}%` }} /></div>
+      <p className="sub" role="status">
+        {check.step === "search" ? (check.total ? `${check.done} of ${check.total} searches done.` : "Starting.") : `${check.done} of ${check.total} postings opened.`} You can keep using the app.
+      </p>
+    </section>
+  );
+}
+
+export default function FindJobs() {
+  const f = findings();
+  const title = <div className="title"><h1>Find jobs</h1><p>{fullDay(today())}</p></div>;
+  if (!f) return <>{title}<WantsForm wants={null} first /></>;
+
+  const { wants, check, running, worth, problems } = f;
+  const anyNew = worth.some((j) => j.when === "new today");
+  const lists = <FoundLists worth={worth} rest={f.rest} hidden={f.hidden} problems={problems} heading={running ? (anyNew ? "Today’s list" : "The list so far") : worth.length && !anyNew ? "Still open from earlier days" : undefined} />;
+  const empty = !worth.length && !f.rest.length && !f.hidden.length;
+
+  if (running) return <>{title}<Watch /><Checking check={check!} />{!empty && lists}</>;
+  return (
+    <>
+      {isDue() && <StartCheck />}
+      {title}
+      <section className="list">
+        <div className="head">
+          <div className="subhead">
+            <h2>{anyNew ? `${many(worth.length, "job")} worth a look` : "Nothing new worth a look today"}</h2>
+            {check && check.seen > 0 && <p className="sub">{checkedText(check)}</p>}
+          </div>
+          {wants.online !== false && <form action={checkForJobs}><Submit className="plain">Check again</Submit></form>}
+        </div>
+        <LookingFor wants={wants} />
+        {wants.online === false && <p className="card sub">The online search is switched off in your profile, so there’s nothing to check.</p>}
+        {problems.length > 0 && <div className="notice" role="alert"><p>{problems.map((p) => p.error).join(" ")} Jobs found earlier are still here.</p></div>}
+      </section>
+      {(!empty || problems.length > 0) && lists}
+    </>
+  );
+}

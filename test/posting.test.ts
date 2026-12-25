@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { asLink, findPosting, isPrivate, openPublic, toText } from "../lib/posting.ts";
+import { asLink, findPosting, isPrivate, LinkError, openPublic, readLink, toText } from "../lib/posting.ts";
 
 const BODY = "You will build data pipelines. Requirements: experience with Python and SQL skills. The role has good benefits. ".repeat(9);
 const block = (o: object) => `<script type="application/ld+json">${JSON.stringify(o)}</script>`;
@@ -71,4 +71,10 @@ test("a page made to be slow to read is still read quickly", () => {
   const started = performance.now();
   for (const s of ["<!--", "<script>", "<form>", "<main>", "<", "<nav ", "<button><select>"]) findPosting(`<body>${s.repeat(8_000_000 / s.length)}`);
   assert.ok(performance.now() - started < 15_000);
+});
+
+test("a closed job that sends you to the company’s job list counts as gone", async () => {
+  const page = { status: 200, location: "", html: `<title>Jobs</title><body><p>${BODY}</p></body>` };
+  await assert.rejects(readLink("https://jobs.example.com/acme/1", async () => ({ ...page, url: "https://jobs.example.com/acme?error=true" })), (e: LinkError) => e.problem === "gone");
+  assert.match(await readLink("https://jobs.example.com/acme/1", async () => ({ ...page, url: "https://jobs.example.com/acme/1" })), /You will build/);
 });

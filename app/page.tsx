@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { Progress, Submit, Watch } from "@/components/bits";
+import { StartCheck } from "@/components/found";
 import { fullDay, today } from "@/lib/dates";
+import { isDue } from "@/lib/find";
 import { overview } from "@/lib/overview";
 import { lastDate } from "@/lib/progress";
 import { markAssessed, markChased } from "./actions";
@@ -10,6 +12,7 @@ export default function Home() {
   return (
     <>
       {busy && <Watch />}
+      {isDue() && <StartCheck />}
       <div className="title"><h1>Home</h1><p>{fullDay(today())}</p></div>
       <section className="list">
         <h2>To do</h2>

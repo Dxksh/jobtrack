@@ -14,8 +14,8 @@ after(() => rmSync(folder, { recursive: true, force: true }));
 
 const company: Omit<Company, "id"> = { name: "Ashlar Rail", sponsor: null, system: "", address: "", on: true, rules: [] };
 const found: Omit<FoundJob, "id"> = {
-  title: "Graduate Data Engineer", company: "Ashlar Rail", places: ["Leeds"], url: "https://example.com/1", sources: [{ name: "Example", url: "https://example.com/1" }],
-  type: "", posted: "", closes: "2027-01-09", posting: "", unopened: "", status: "open", shown: false, jobId: "", firstSeen: "2026-12-22", lastSeen: "2026-12-22",
+  title: "Graduate Data Engineer", company: "Ashlar Rail", places: ["Leeds"], url: "https://example.com/1", sources: [{ name: "Example", url: "https://example.com/1", ref: "" }],
+  type: "", pay: "", posted: "", closes: "2027-01-09", posting: "", unopened: "", status: "open", shown: false, jobId: "", firstSeen: "2026-12-22", lastSeen: "2026-12-22",
 };
 
 test("what he is looking for is empty until he says", () => {
@@ -41,10 +41,10 @@ test("found jobs can be added, changed and read back", () => {
 });
 
 test("the last check is the newest one", () => {
-  const run: Omit<Check, "id"> = { startedAt: "2026-12-22T08:14", finishedAt: "", sources: [] };
+  const run: Omit<Check, "id"> = { startedAt: "2026-12-22T08:14", finishedAt: "", step: "search", done: 0, total: 0, seen: 0, companies: 0, sources: [], busy: [] };
   assert.equal(db.lastCheck(), null);
   db.addCheck({ ...run, startedAt: "2026-12-21T08:14" });
   const id = db.addCheck(run);
-  db.updateCheck(id, { finishedAt: "2026-12-22T08:16", sources: [{ name: "Example", seen: 12, error: "" }] });
-  assert.deepEqual(db.lastCheck(), { ...run, id, finishedAt: "2026-12-22T08:16", sources: [{ name: "Example", seen: 12, error: "" }] });
+  db.updateCheck(id, { finishedAt: "2026-12-22T08:16", seen: 12 });
+  assert.deepEqual(db.lastCheck(), { ...run, id, finishedAt: "2026-12-22T08:16", seen: 12 });
 });

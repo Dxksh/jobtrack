@@ -36,14 +36,35 @@ export function parseRegister(csv: string): Sponsor[] {
 /** Counts an exact trading name as this far from the name asked for, so a company's own near names come first. */
 const TRADING_NAME = 1.5;
 
+type Index = { keys: string[][]; byWord: Map<string, number[]> };
+const indexes = new WeakMap<Sponsor[], Index>();
+/** The register has over 100,000 names, so its words are looked up rather than read through each time. */
+function indexOf(sponsors: Sponsor[]): Index {
+  const made = indexes.get(sponsors);
+  if (made) return made;
+  const index: Index = { keys: sponsors.map((s) => keysOf(s.name)), byWord: new Map() };
+  index.keys.forEach((keys, i) => {
+    for (const word of new Set(keys.flatMap((k) => k.split(" ")))) {
+      const list = index.byWord.get(word);
+      if (list) list.push(i);
+      else index.byWord.set(word, [i]);
+    }
+  });
+  indexes.set(sponsors, index);
+  return index;
+}
+
 /** Only a company's own exact name counts as a match. Trading names and near names are offered for him to pick from. */
 export function findSponsor(company: string, sponsors: Sponsor[]): SponsorMatch {
   const wanted = nameKey(company);
   if (!wanted) return { match: null, close: [] };
   const size = wanted.split(" ").length;
   const close: { sponsor: Sponsor; apart: number }[] = [];
-  for (const sponsor of sponsors) {
-    const [own, ...trading] = keysOf(sponsor.name);
+  const { keys, byWord } = indexOf(sponsors);
+  // Every name that could match has the first word of the one asked for.
+  for (const i of byWord.get(wanted.split(" ")[0]) ?? []) {
+    const sponsor = sponsors[i];
+    const [own, ...trading] = keys[i];
     if (own === wanted) return { match: sponsor, close: [] };
     const apart = Math.min(...[own, ...trading].map((key) => (key === wanted ? TRADING_NAME : distance(key, wanted, size))));
     if (apart < Infinity) close.push({ sponsor, apart });

@@ -164,7 +164,11 @@ export type Job = {
 /** Find jobs. Roles and places are as he typed them, and places are in order of preference. */
 export const JOB_KINDS = ["scheme", "permanent", "contract", "internship"] as const;
 export type JobKind = (typeof JOB_KINDS)[number];
-export type Wants = { roles: string[]; places: string[]; kinds: JobKind[]; minPay: number };
+export const KIND_LABELS: Record<JobKind, string> = { scheme: "Graduate schemes", permanent: "Permanent jobs", contract: "Fixed-term contracts", internship: "Internships" };
+export type Wants = { roles: string[]; places: string[]; kinds: JobKind[]; minPay: number;
+  /** False when he has switched off the career-ops online search. */
+  online?: boolean;
+};
 
 /** Something an employer says outside its postings that could affect him, with where and when it was read. */
 export type CompanyRule = { say: string; link: string; checked: string };
@@ -187,9 +191,11 @@ export type FoundJob = {
   places: string[];
   url: string;
   /** Every source that listed it. */
-  sources: { name: string; url: string }[];
+  sources: { name: string; url: string; ref: string }[];
   /** The kind of contract, in the source's own words. */
   type: string;
+  /** Pay as the source gave it, or empty. */
+  pay: string;
   /** Dates are YYYY-MM-DD or empty. */
   posted: string;
   closes: string;
@@ -211,7 +217,15 @@ export type Check = {
   startedAt: string;
   /** Empty while it is running. */
   finishedAt: string;
-  sources: { name: string; seen: number; error: string }[];
+  step: "search" | "open";
+  done: number;
+  total: number;
+  /** Everything the sources listed, before any was dropped. */
+  seen: number;
+  companies: number;
+  sources: { name: string; error: string }[];
+  /** Sites that said they’d had too many requests, so they’re left alone for the rest of the day. */
+  busy: string[];
 };
 
 export type Seed = {

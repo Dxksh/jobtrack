@@ -1,4 +1,4 @@
-import { addMonths } from "./dates.ts";
+import { addMonths, daysBetween, month } from "./dates.ts";
 import { placeOf, type Place } from "./places.ts";
 import type { CompanyRule, Entry, FoundJob, JobKind, Wants } from "./types.ts";
 import { START_WITHIN_MONTHS } from "./visa.ts";
@@ -17,7 +17,7 @@ export const tooSenior = (title: string) => SENIOR.test(title);
  */
 const SPONSOR_PAY = { least: 33_400, developer: 38_290, dataEngineer: 38_430, consultant: 35_140, businessAnalyst: 35_140 };
 
-/** `grade` is null when the title doesn't say what the job is, as with "Graduate Programme". */
+/** `grade` is null when the title doesn't say what the job is, as with "Graduate Programme", and the posting hasn't been read. */
 export type Role = { name: string; grade: number | null; sponsorPay: number };
 type RoleRule = Role & {
   /** Which of the roles he types turn this on. */
@@ -32,8 +32,8 @@ const EARLY = "graduates?|grad|intern(?:ship)?s?|programme|program|scheme|academ
 const BUILDS = "(?:engineer\\w*|develop(?:er|ers|ment))";
 /** Both parts of a title, in either order. */
 const both = (a: string, b: string) => new RegExp(`\\b(?:${a})\\b.*\\b(?:${b})\\b|\\b(?:${b})\\b.*\\b(?:${a})\\b`, "i");
-const SELLING = /\b(sales|selling|recruit\w*|talent|marketing|law|legal|teach\w*|nurs\w*|procurement|trainer|tutor)\b/i;
-const OTHER_FIELDS = new RegExp(`${SELLING.source}|\\b(civil|structural|mechanical|electrical|electronic|chemical|geotech\\w*|highways?|water|rail|transport|survey\\w*|architectur\\w*|construction|building|environment\\w*|ecolog\\w*|planning|planner|clinical|medical|dental|pharma\\w*|veterinary|teacher|education|solicitor|paralegal|hr|human resources|people|pr|communications?|journalis\\w*|retail|store|hospitality|chef|hotel|property|estates?|lettings|mortgage|travel|beauty|fashion|buying|merchandis\\w*|supply chain|logistics|manufactur\\w*|production|process engineer\\w*|audit|tax|actuar\\w*|accountan\\w*|agricultur\\w*|food|social work|police|prison|fundrais\\w*|optical|funeral|wedding)\\b`, "i");
+const SELLING = /\b(sales(?! and trading)|selling|recruit\w*|talent|marketing|law|legal|teach\w*|nurs\w*|procurement|trainer|tutor)\b/i;
+const OTHER_FIELDS = new RegExp(`${SELLING.source}|\\b(civil|structural|mechanical|electrical|electronic|chemical|geotech\\w*|highways?|water|rail|transport|survey\\w*|architectur\\w*|construction|building|environment\\w*|ecolog\\w*|planning|planner|clinical|medical|dental|pharma\\w*|veterinary|teacher|education|solicitor|paralegal|hr|human resources|people|pr|communications?|journalis\\w*|retail|store|hospitality|chef|hotel|property|estates?|lettings|mortgage|travel|beauty|fashion|buying|merchandis\\w*|supply chain|logistics|manufactur\\w*|production|process engineer\\w*|audit|tax|actuar\\w*|accountan\\w*|agricultur\\w*|food|social work|police|prison|fundrais\\w*|optic\\w*|funeral|wedding|acoustic\\w*|hydro\\w*|ground investigation|sustainability|cost|admissions|valuation|hygiene|physics|aviation|maritime|electronics|rf|benefits|pensions?|commercial management|cladding|design|service delivery|field service|journalist|presenter|customer experience|mortgages)\\b`, "i");
 
 const PHYSICAL = /\b(food|recipes?|ingredients?|flavours?|cosmetics?|beauty|skincare|fragrance|fashion|garments?|apparel|footwear|textiles?|packaging|formulations?|chemist\w*|mechanical|cad|injection moulding|furniture|toys?|jewellery|homeware|drinks?|bakery|sensory)\b/gi;
 const DIGITAL = /\b(software|digital|apps?|web|technology|data|sql|python|platforms?|api|agile|ux|user research|engineers?|cloud|saas|fintech|funds?|financial)\b/gi;
@@ -58,25 +58,39 @@ const ROLES: RoleRule[] = [
   { name: "consulting", grade: 1, sponsorPay: SPONSOR_PAY.consultant, typed: /\bconsult/i, not: OTHER_FIELDS,
     title: both("consult(?:ants?|ing|ancy)", `technology|tech|it|digital|data|cloud|software|ai|cyber\\w*|business|management|strategy|junior|solutions?|implementation|technical|systems?|erp|sap|salesforce|crm|transformation|${EARLY}`) },
   { name: "finance", grade: 0.85, sponsorPay: SPONSOR_PAY.least, typed: /\b(financ\w+|quant\w*|trading|invest\w+|banking)\b/i,
-    title: both("quant\\w*|financ\\w+|risk|trading|trade|markets|investments?|treasury|credit|pricing|portfolio|funds?|asset management", `${BUILDS}|technolog\\w+|${EARLY}`),
+    title: both("quant(?:s|itative)?|financ\\w+|risk|trading|trade|markets|investments?|treasury|credit|pricing|portfolio|funds?|asset management", `${BUILDS}|technolog\\w+|${EARLY}`),
     not: SELLING, posting: (text) => /\b(python|sql)\b/i.test(text) },
   { name: "technology", grade: 1, sponsorPay: SPONSOR_PAY.least, typed: /\b(software|technology|consult\w*|it|digital)\b/i, not: SELLING, title: both("technology|tech|digital|it|information technology|cyber\\w*|cloud", EARLY) },
 ];
 /** A scheme that may cover several jobs, so the title says little. */
 const EARLY_CAREERS = /\b(graduate|grad)\b.*\b(programme|program|scheme|rotation\w*|academy|trainee\w*|analyst)\b|\b(programme|program|scheme)\b.*\bgraduates?\b|\b(analyst|rotational|future talent) (programme|program|scheme)\b|\boff.?cycle\b|\bsummer (analyst|intern\w*)\b|\bearly careers?\b|\bnew grads?\b|\bgraduates? 20\d\d\b|\b20\d\d graduates?\b/i;
 
+/** Not open to someone who has finished a first degree, or not a job at all. */
+const NOT_FOR_GRADUATES = /\bapprentic\w*|\bwerkstudent\w*|\bpre-? ?graduate\b|\bplacement year\b|\bspring (week|insight)|\b(alumni|talent) (community|pool|network)\b|\bregister (your )?interest\b|\bexpression of interest\b/i;
+const notForGraduates = (title: string) =>
+  NOT_FOR_GRADUATES.test(title) || (/\bundergraduate\b/i.test(title) && !/\bor graduate\b/i.test(title)) || (/\bphd\b/i.test(title) && !/\b(msc|masters?|bsc|bachelors?)\b/i.test(title));
+
+const TECH = /\b(software|python|java(?:script)?|sql|coding|programming|developers?|cloud|aws|azure|machine learning|ai|analytics|digital|technology|agile|apis?|cyber\w*|databases?|automation)\b/gi;
+const ENOUGH_TECH = 3;
+const MIXED = { tech: 0.85, other: 0.3 };
+/** A consultant title that says it is about technology. */
+const TECH_CONSULTANT = /\b(technology|tech|it|digital|data|cloud|software|ai|cyber\w*|technical|systems?|erp|sap|salesforce|crm|implementation|solutions?|network)\b/i;
+
 const hasWords = (title: string, typed: string) => typed.toLowerCase().split(/\W+/).filter(Boolean).every((w) => new RegExp(`\\b${w}\\b`, "i").test(title));
 
 /** Which of the roles he wants this is, or null when it is none of them. */
 export function roleOf(title: string, text: string, wanted: string[]): Role | null {
+  if (notForGraduates(title)) return null;
+  const isTech = different(text, TECH) >= ENOUGH_TECH;
   for (const r of ROLES) {
     if (!wanted.some((w) => r.typed.test(w)) || !r.title.test(title) || r.not?.test(title)) continue;
     if (text && r.posting && !r.posting(text)) continue;
-    return { name: r.name, grade: r.grade, sponsorPay: r.sponsorPay };
+    const unsure = r.name === "consulting" && !TECH_CONSULTANT.test(title);
+    return { name: r.name, grade: !unsure || isTech ? r.grade : text ? MIXED.other : null, sponsorPay: r.sponsorPay };
   }
   const own = wanted.find((w) => !ROLES.some((r) => r.typed.test(w)) && hasWords(title, w));
   if (own) return { name: own, grade: 1, sponsorPay: SPONSOR_PAY.least };
-  if (EARLY_CAREERS.test(title) && !OTHER_FIELDS.test(title)) return { name: "early careers", grade: null, sponsorPay: SPONSOR_PAY.least };
+  if (EARLY_CAREERS.test(title) && !OTHER_FIELDS.test(title)) return { name: "early careers", grade: !text ? null : isTech ? MIXED.tech : MIXED.other, sponsorPay: SPONSOR_PAY.least };
   return null;
 }
 
@@ -140,14 +154,21 @@ export type Judged = {
   hidden: { say: string; quote: string } | null;
   /** Goes after every other job, whatever its rating. */
   lower: boolean;
+  /** Not in the UK, so it can't lead to staying here. */
+  abroad: boolean;
 };
-export type Dropped = { dropped: "senior" | "role" | "place" | "kind" };
+export type Dropped = { dropped: "old" | "senior" | "role" | "place" | "kind" };
+
+const OLD_DAYS = 180;
+const TOO_OLD_DAYS = 365;
 
 /** `visaEnds` is empty when he needs no visa, and `graduated` is 0 when it isn't known. */
 export type About = { visaEnds: string; graduated: number; today: string; rules: CompanyRule[] };
 
-export function judge(job: Pick<FoundJob, "title" | "places" | "type" | "posting">, wants: Wants, about: About): Judged | Dropped {
+export function judge(job: Pick<FoundJob, "title" | "places" | "type" | "pay" | "posted" | "posting">, wants: Wants, about: About): Judged | Dropped {
   const { title, posting: text } = job;
+  const age = job.posted ? daysBetween(job.posted, about.today) : 0;
+  if (age > TOO_OLD_DAYS) return { dropped: "old" };
   if (tooSenior(title)) return { dropped: "senior" };
   const role = roleOf(title, text, wants.roles);
   if (!role) return { dropped: "role" };
@@ -165,15 +186,17 @@ export function judge(job: Pick<FoundJob, "title" | "places" | "type" | "posting
     : uae?.level === "needs" ? { say: "Only for UAE Nationals", quote: uae.quote }
     : null;
 
-  const pay = payOf(text);
+  const pay = payOf(`${job.pay && `Salary: ${job.pay}`}\n${text}`);
   const timed = kind?.name === "contract" || kind?.name === "internship";
   const endsInTime = timed && kind.months > 0 && addMonths(addMonths(about.today, START_WITHIN_MONTHS), Math.ceil(kind.months)) <= about.visaEnds;
   const said = sponsorship(text);
   const matters = needsVisa && place.uk !== false && !endsInTime;
   const warnings: Warning[] = [];
+  const old = age > OLD_DAYS;
+  if (old) warnings.push({ say: `It was posted in ${month(job.posted)}, so it may have closed.` });
   const warn = (say: string, quote: string | null | undefined) => { if (quote) warnings.push({ say, quote }); };
   if (british?.level === "unclear") warn("The posting mentions British nationals.", british.quote);
-  if (permanent?.level === "unclear") warn("Check whether your visa is enough.", permanent.quote);
+  if (permanent?.level === "unclear") warn("Your visa may not be enough.", permanent.quote);
   if (uae?.level === "unclear") warn("The posting mentions UAE Nationals.", uae.quote);
   if (matters && said.says === "refuses") warn("They can’t sponsor you.", said.quote);
   if (needsVisa) warn("The posting mentions the Graduate visa.", graduateVisa(text));
@@ -183,7 +206,7 @@ export function judge(job: Pick<FoundJob, "title" | "places" | "type" | "posting
   if (matters && !timed && pay?.high && pay.high < role.sponsorPay) warnings.push({ say: "The pay may be too low to sponsor." });
   for (const { say, link } of about.rules) warnings.push({ say, link });
 
-  return { role, place, kind, pay, sponsorship: { ...said, matters }, warnings, hidden, lower: !!wrongYear };
+  return { role, place, kind, pay, sponsorship: { ...said, matters }, warnings, hidden, lower: old || !!wrongYear, abroad: needsVisa && place.uk === false };
 }
 
 /** The year he finished his latest education, or 0 when his profile doesn't say. */

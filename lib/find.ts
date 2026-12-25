@@ -1,0 +1,289 @@
+import { now, shortDay, today, daysBetween } from "./dates.ts";
+import * as db from "./db.ts";
+import { graduationYear, judge, type About, type Judged, type Warning } from "./match.ts";
+import { noLongerListed, searchOnline, type Listed } from "./online.ts";
+import { countryOf, placeOf } from "./places.ts";
+import { LinkError, readLink } from "./posting.ts";
+import { byBest, preferences, type OnRegister } from "./rate.ts";
+import { refreshRegister, register } from "./register.ts";
+import { searchesFor } from "./searches.ts";
+import { findSponsor, nameKey } from "./sponsors.ts";
+import type { Check, FoundJob, Job, Wants } from "./types.ts";
+import { closesOn, type Pay } from "./wording.ts";
+
+/** Finds jobs once a day, and works out what Find jobs shows. Rules and ratings are applied when the page is read, so a change to what he wants shows at once. */
+
+const ONLINE = "career-ops online search";
+const MOST_OPENED = 60;
+const SITES_AT_ONCE = 6;
+const SAME_SITE_GAP_MS = 1_000;
+/** Pages of one site that can fail in a row before the rest are left alone. */
+const FAILURES_ALLOWED = 3;
+/** Jobs he has finished with are forgotten once no source has listed them for this long. */
+const FORGET_AFTER_DAYS = 60;
+
+// Preparing
+
+const wordsOf = (s: string) => s.normalize("NFKD").replace(/[\u0300-\u036f'’]/g, "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+const COMMON = new Set(["the", "and", "of", "in", "at", "for", "a", "uk", "united", "kingdom", "england"]);
+
+/** The same job in two cities has the same key, as places are left out of its title. */
+function keyOf(job: { title: string; company: string; places: string[] }): string {
+  const places = new Set(job.places.flatMap(wordsOf));
+  const title = wordsOf(job.title).filter((w) => !COMMON.has(w));
+  const kept = title.filter((w) => !places.has(w) && countryOf(w) === "unknown");
+  return `${nameKey(job.company)}|${(kept.length ? kept : title).join(" ")}`;
+}
+const SIMILAR = 0.6;
+function similar(a: string, b: string): boolean {
+  const [x, y] = [a, b].map((s) => new Set(wordsOf(s).filter((w) => !COMMON.has(w))));
+  const shared = [...x].filter((w) => y.has(w)).length;
+  return shared / (x.size + y.size - shared) >= SIMILAR;
+}
+const sameCompany = (a: string, b: string) => !!a && nameKey(a) === nameKey(b);
+
+function about(company: string): About {
+  const rules = db.companies().find((c) => sameCompany(c.name, company))?.rules ?? [];
+  return { visaEnds: db.visa()?.ends ?? "", graduated: graduationYear(db.entries()), today: today(), rules };
+}
+function onRegister(company: string): OnRegister {
+  if (db.companies().some((c) => c.sponsor && sameCompany(c.name, company))) return "listed";
+  const list = register();
+  if (!list) return null;
+  const { match, close } = findSponsor(company, list.sponsors);
+  return match ? "listed" : close.length ? "unsure" : "missing";
+}
+
+type Rated = { job: FoundJob; judged: Judged; listed: OnRegister } & ReturnType<typeof preferences> & { lower: boolean };
+function rate(job: FoundJob, wants: Wants): Rated | null {
+  const judged = judge(job, wants, about(job.company));
+  if ("dropped" in judged) return null;
+  const listed = onRegister(job.company);
+  return { job, judged, listed, ...preferences(judged, listed, wants.minPay), lower: judged.lower };
+}
+
+// Checking
+
+export type Sources = {
+  search: (wants: Wants, onProgress: (done: number, total: number) => void) => Promise<{ jobs: Listed[]; error: string }>;
+  /** Which of these references have been taken down. */
+  gone: (refs: string[]) => Promise<Set<string>>;
+  register: () => Promise<void>;
+  read: (url: string) => Promise<string>;
+  wait: () => Promise<void>;
+};
+const REAL: Sources = {
+  search: (wants, onProgress) => (wants.online === false ? Promise.resolve({ jobs: [], error: "" }) : searchOnline(searchesFor(wants), { onProgress })),
+  gone: noLongerListed, register: refreshRegister, read: readLink,
+  wait: () => new Promise((done) => setTimeout(done, SAME_SITE_GAP_MS)),
+};
+
+const running = () => db.lastCheck()?.finishedAt === "";
+const canCheck = () => { const w = db.wants(); return !!w && w.online !== false; };
+export const isDue = () => canCheck() && db.lastCheck()?.startedAt.slice(0, 10) !== today();
+
+/** Starts a check in the background, unless one is running. */
+export function startCheck() {
+  if (canCheck() && !running()) void runCheck();
+}
+
+export async function runCheck(sources = REAL): Promise<void> {
+  const wants = db.wants()!;
+  const last = db.lastCheck();
+  const busy = new Set(last?.startedAt.slice(0, 10) === today() ? last.busy : []);
+  const id = db.addCheck({ startedAt: now(), finishedAt: "", step: "search", done: 0, total: 0, seen: 0, companies: 0, sources: [{ name: ONLINE, error: "" }], busy: [...busy] });
+  let result: Partial<Check> = {};
+  try {
+    result = await check(wants, sources, busy, (progress) => db.updateCheck(id, progress));
+  } catch (e) {
+    console.error(e);
+    result = { sources: [{ name: ONLINE, error: "Something went wrong during the check. Try again." }] };
+  }
+  db.updateCheck(id, { ...result, busy: [...busy], finishedAt: now() });
+}
+
+async function check(wants: Wants, sources: Sources, busy: Set<string>, progress: (p: Partial<Check>) => void): Promise<Partial<Check>> {
+  // An old or missing register is shown as such, so a failed download never stops the check.
+  const [{ jobs, error }] = await Promise.all([
+    sources.search(wants, (done, total) => progress({ step: "search", done, total })),
+    db.visa()?.ends ? sources.register().catch((e) => console.error(e)) : null,
+  ]);
+
+  const known = new Map(db.foundJobs().map((j) => [keyOf(j), j]));
+  const applied = db.jobs();
+  const fresh: FoundJob[] = [];
+  for (const group of Map.groupBy(jobs, keyOf).values()) {
+    const old = known.get(keyOf(group[0]));
+    if (old) db.updateFound(old.id, { lastSeen: today(), ...(old.status === "closed" && group.some((j) => !old.sources.some((s) => s.ref === j.ref)) ? { status: "open", posting: "", unopened: "" } : {}) });
+    else if (!group.some((j) => applied.some((a) => isSameJob(a, j)))) fresh.push(asFound(group, wants));
+  }
+
+  const missing = [...known.values()].filter((j) => j.status === "open" && !jobs.some((l) => keyOf(l) === keyOf(j)));
+  const gone = missing.length ? await sources.gone(missing.flatMap((j) => j.sources.map((s) => s.ref)).filter(Boolean)).catch((e) => (console.error(e), new Set<string>())) : new Set<string>();
+  for (const j of missing) if (j.sources.every((s) => gone.has(s.ref))) db.updateFound(j.id, { status: "closed" });
+
+  const kept = fresh.map((job) => rate(job, wants)).filter((r) => r !== null);
+  const waiting = db.foundJobs().filter((j) => j.status === "open" && !j.posting && !j.unopened).map((job) => rate(job, wants)).filter((r) => r !== null);
+  const toOpen = [...kept, ...waiting].filter((r) => !r.judged.hidden && !busy.has(siteOf(r.job.url))).sort(byBest).slice(0, MOST_OPENED).map((r) => r.job);
+  const opened = await openPostings(toOpen, sources, { busy, onProgress: (done) => progress({ step: "open", done, total: toOpen.length }) });
+
+  for (const { job } of kept) db.addFound({ ...job, ...opened.get(job.id) });
+  for (const { job } of waiting) if (opened.has(job.id)) db.updateFound(job.id, opened.get(job.id)!);
+  tidy();
+  return { seen: jobs.length, companies: new Set(jobs.map((j) => nameKey(j.company))).size, sources: [{ name: ONLINE, error }] };
+}
+
+const isSameJob = (applied: Job, listed: Listed) => applied.url === listed.url || (keyOf({ ...applied, places: [applied.location] }) === keyOf(listed) && !!applied.company);
+
+/** One job out of every listing of it, linked to the place he would like best. */
+function asFound(group: Listed[], wants: Wants): FoundJob {
+  const grade = (j: Listed) => placeOf(j.places, wants.places)?.grade ?? 0;
+  const [best] = [...group].sort((a, b) => grade(b) - grade(a) || b.posted.localeCompare(a.posted));
+  return {
+    id: best.ref || best.url, title: best.title, company: best.company, places: [...new Set([...best.places, ...group.flatMap((j) => j.places)])], url: best.url,
+    sources: group.map((j) => ({ name: ONLINE, url: j.url, ref: j.ref })), type: best.type, pay: best.pay, posted: best.posted, closes: "",
+    posting: "", unopened: "", status: "open", shown: false, jobId: "", firstSeen: today(), lastSeen: today(),
+  };
+}
+
+type Opened = Partial<Pick<FoundJob, "posting" | "unopened" | "status" | "closes">>;
+
+/** Whether the page is about this job, and not a careers home page it was sent on to. */
+function isAbout(posting: string, title: string): boolean {
+  const there = new Set(wordsOf(posting));
+  const wanted = wordsOf(title).filter((w) => !COMMON.has(w) && !/^\d+$/.test(w));
+  return wanted.filter((w) => there.has(w)).length * 2 >= wanted.length;
+}
+
+/** The site behind an address. Companies on the same job site share one, such as every one on myworkdayjobs.com. */
+function siteOf(url: string): string {
+  const parts = new URL(url).hostname.split(".");
+  return parts.slice(/^(co|com|org|net|ac|gov)$/.test(parts.at(-2) ?? "") ? -3 : -2).join(".");
+}
+
+/** Opens postings, a few sites at once but one page at a time from each. A job left out of the answer should be tried again another day.
+ * Sites in `busy` are skipped, and ones that say they've had too many requests are added to it. */
+export async function openPostings(jobs: Pick<FoundJob, "id" | "title" | "url">[], { read, wait }: Pick<Sources, "read" | "wait">, { busy = new Set<string>(), onProgress = (() => {}) as (done: number) => void } = {}) {
+  const opened = new Map<string, Opened>();
+  const sites = [...Map.groupBy(jobs, (j) => siteOf(j.url))];
+  let done = 0;
+  const readSite = async ([site, list]: (typeof sites)[number]) => {
+    let failures = 0;
+    let stop: "" | "busy" | "refused" = busy.has(site) ? "busy" : "";
+    for (const [i, job] of list.entries()) {
+      if (stop === "refused") opened.set(job.id, { unopened: "refused" });
+      if (!stop) {
+        if (i) await wait();
+        try {
+          const posting = await read(job.url);
+          failures = 0;
+          opened.set(job.id, isAbout(posting, job.title) ? { posting, closes: closesOn(posting, today()) } : { unopened: "unreadable" });
+        } catch (e) {
+          const problem = e instanceof LinkError ? e.problem : "unreadable";
+          if (!(e instanceof LinkError)) console.error(e);
+          if (problem === "gone") opened.set(job.id, { status: "closed" });
+          else if (problem === "unreadable" || problem === "refused") opened.set(job.id, { unopened: problem });
+          if (problem === "busy") busy.add(site);
+          if (problem === "busy" || problem === "refused") stop = problem;
+          else if (problem !== "gone" && ++failures === FAILURES_ALLOWED) stop = problem === "unreadable" ? "refused" : "busy";
+        }
+      }
+      onProgress(++done);
+    }
+  };
+  await Promise.all(Array.from({ length: SITES_AT_ONCE }, async () => {
+    for (let site = sites.shift(); site; site = sites.shift()) await readSite(site);
+  }));
+  return opened;
+}
+
+function tidy() {
+  for (const j of db.foundJobs()) {
+    if (j.status !== "closed" && j.status !== "dismissed") continue;
+    if (daysBetween(j.lastSeen, today()) > FORGET_AFTER_DAYS) db.deleteFound(j.id);
+    else if (j.posting && j.lastSeen !== today()) db.updateFound(j.id, { posting: "" });
+  }
+}
+
+// Showing
+
+export type Card = {
+  id: string; title: string; company: string; url: string; when: string; place: string; kind: string; pay: string;
+  /** YYYY-MM-DD or empty. */
+  closes: string;
+  sponsor: string; note: string; warnings: Warning[]; score: number | null; missing: string[];
+};
+export type HiddenJob = { id: string; title: string; company: string; place: string; url: string; say: string; quote: string };
+
+const MOST_SHOWN = 10;
+const WORTH_A_LOOK = 60;
+
+const pounds = (n: number) => `£${n.toLocaleString("en-GB")}`;
+const payText = (pay: Pay | null) => (!pay ? "Not stated" : pay.low === null || pay.high === null ? pay.said : pay.low === pay.high ? pounds(pay.low) : `${pounds(pay.low)} to ${pounds(pay.high)}`);
+
+function sponsorText({ judged: { sponsorship: s, abroad }, listed, job }: Rated): string {
+  if (abroad) return "It’s abroad, so it can’t lead to staying in the UK.";
+  if (!s.matters) return db.visa()?.ends ? "It should end before your visa does, so sponsorship doesn’t matter." : "";
+  if (s.says === "offers") return "They offer sponsorship.";
+  const place = listed === "listed" ? "On the sponsor register" : listed === "unsure" ? "Maybe on the sponsor register under another name" : listed === "missing" ? "Not found on the sponsor register" : "The sponsor register hasn’t been downloaded";
+  if (s.says === "refuses" || !job.posting) return `${place}.`;
+  return `${place}; the posting ${s.says === "unclear" ? "mentions sponsorship but isn’t clear" : "doesn’t mention sponsorship"}.`;
+}
+
+function card(r: Rated, applied: Job[]): Card {
+  const { job, judged } = r;
+  const twin = applied.some((a) => sameCompany(a.company, job.company) && similar(a.title, job.title));
+  const note = [
+    !job.posting && (job.unopened ? "Couldn’t open the posting, so check it yourself." : "The posting hasn’t been opened yet."),
+    twin && "You may already have this one in Applications.",
+  ].filter(Boolean).join(" ");
+  const warnings = judged.hidden ? [{ say: `${judged.hidden.say}.`, quote: judged.hidden.quote }, ...judged.warnings] : judged.warnings;
+  return {
+    id: job.id, title: job.title, company: job.company, url: job.url, when: job.firstSeen === today() ? "new today" : `found ${shortDay(job.firstSeen)}`,
+    place: judged.place.name || "Not stated", kind: judged.kind?.label ?? "Not stated", pay: payText(judged.pay), closes: job.closes,
+    sponsor: sponsorText(r), note, warnings, score: r.score, missing: r.missing,
+  };
+}
+
+/** Everything Find jobs shows, or null before he has said what he is looking for. */
+export function findings() {
+  const wants = db.wants();
+  if (!wants) return null;
+  const applied = db.jobs();
+  const rated = db.foundJobs().filter((j) => j.status === "open" && !(j.closes && j.closes < today())).map((j) => rate(j, wants)).filter((r) => r !== null)
+    .sort((a, b) => byBest(a, b) || Number(!a.job.posting) - Number(!b.job.posting));
+  const hidden = rated.filter((r) => r.judged.hidden && !r.job.shown);
+  const seen = rated.filter((r) => !r.judged.hidden || r.job.shown);
+  const top = new Set(seen.filter((r) => !r.lower && (r.score ?? 0) >= WORTH_A_LOOK).slice(0, MOST_SHOWN));
+  const check = db.lastCheck();
+  return {
+    wants, check, running: check?.finishedAt === "",
+    worth: [...top].map((r) => card(r, applied)),
+    rest: seen.filter((r) => !top.has(r)).map((r) => card(r, applied)),
+    hidden: hidden.map(({ job, judged }): HiddenJob => ({ id: job.id, title: job.title, company: job.company, place: judged.place.name, url: job.url, say: judged.hidden!.say, quote: judged.hidden!.quote })),
+    problems: (wants.online !== false && check?.sources.filter((s) => s.error)) || [],
+  };
+}
+
+// Deciding
+
+/** Makes an application from a found job. `then` starts the fit check. */
+export function addToApplications(id: string, then: (jobId: string) => void) {
+  const job = db.foundJobs().find((j) => j.id === id);
+  if (!job || job.status !== "open") return;
+  const jobId = db.addJob(job.posting, job.url);
+  const place = placeOf(job.places, db.wants()?.places ?? [])?.name ?? job.places[0] ?? "";
+  db.updateJob(jobId, { title: job.title, company: job.company, location: place, closes: job.closes });
+  db.updateFound(id, { status: "added", jobId });
+  then(jobId);
+}
+
+/** Takes the application away again, unless he has already started on it. */
+export function undoAdd(id: string) {
+  const job = db.foundJobs().find((j) => j.id === id);
+  if (job?.status !== "added") return;
+  const made = db.job(job.jobId);
+  if (made && (made.stage !== "To apply" || db.cv(made.id) || db.letter(made.id))) return;
+  if (made) db.deleteJob(made.id);
+  db.updateFound(id, { status: "open", jobId: "" });
+}

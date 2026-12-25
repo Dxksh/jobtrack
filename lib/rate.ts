@@ -16,6 +16,8 @@ export type Preferences = {
 export type OnRegister = "listed" | "unsure" | "missing" | null;
 const REGISTER_GRADE = { listed: 0.7, unsure: 0.5, missing: 0.3 };
 const SAID_GRADE = { offers: 1, refuses: 0.1 };
+/** A job abroad can't keep him in the UK, so it mustn't beat the same job here. */
+const ABROAD_GRADE = 0.5;
 const PAY_GRADE = { canSponsor: 1, enough: 0.6, low: 0.2 };
 
 /** How well a job fits what he asked for. */
@@ -28,6 +30,7 @@ export function preferences(job: Judged, register: OnRegister, minPay: number): 
   };
   const { says, matters } = job.sponsorship;
   if (matters) add("Sponsorship", says === "offers" || says === "refuses" ? SAID_GRADE[says] : register && REGISTER_GRADE[register], "sponsor register");
+  else if (job.abroad) add("Sponsorship", ABROAD_GRADE, "");
   add("Kind", job.kind?.grade, "kind of job");
   add("Role", job.role.grade, "role");
   add("Place", job.place.grade, "place");
@@ -44,6 +47,6 @@ export function label(profile: number | null, wanted: number | null) {
   return LABELS.find(([from]) => (profile + wanted) / 2 >= from)![1];
 }
 
-/** Best first. A job that asks for another graduation year goes after all the others. */
-export const byBest = (a: { score: number | null; lower: boolean }, b: { score: number | null; lower: boolean }) =>
-  Number(a.lower) - Number(b.lower) || (b.score ?? 0) - (a.score ?? 0);
+type Ranked = Pick<Preferences, "score" | "missing"> & { lower: boolean };
+/** Best first, and on a tie the job we know more about. One that is old, or asks for another graduation year, goes after all the others. */
+export const byBest = (a: Ranked, b: Ranked) => Number(a.lower) - Number(b.lower) || (b.score ?? 0) - (a.score ?? 0) || a.missing.length - b.missing.length;
