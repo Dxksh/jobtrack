@@ -7,29 +7,30 @@ import type { Answer, Fact, Reply } from "@/lib/types";
 import { ConfirmButton, Submit } from "./bits";
 import { Copy } from "./copy";
 
-export function Questions({ jobId, replies, facts, answers }: {
-  jobId: string; replies: { reply: Reply; problems: string[] }[]; facts: Fact[]; answers: Answer[];
-}) {
+export function AskQuestion({ jobId }: { jobId: string }) {
   return (
-    <>
-      <form action={askQuestion.bind(null, jobId)} className="newq">
-        <label>Question<textarea name="question" rows={2} required placeholder="Paste it from the application form" /></label>
-        <div className="limit">
-          <label>Limit, if there is one<input type="number" name="limit" min={1} /></label>
-          <select className="plain" name="unit" aria-label="Limit in"><option>words</option><option>characters</option></select>
-        </div>
-        <label>Your notes<textarea name="notes" rows={2} placeholder="Optional. An example to use, or how you feel about it" /></label>
-        <Submit>Write my answer</Submit>
-      </form>
-      {replies.length > 0 && (
-        <ul className="qas">
-          {replies.map(({ reply, problems }, i) => (
-            <Row key={reply.id} r={reply} problems={problems} startOpen={i === 0} facts={facts}
-              kept={answers.some((a) => a.question === reply.question && a.answer === reply.text)} />
-          ))}
-        </ul>
-      )}
-    </>
+    <form action={askQuestion.bind(null, jobId)} className="card">
+      <h2>Add a question</h2>
+      <label>Question<textarea name="question" rows={3} required placeholder="Paste it from the application form" /></label>
+      <div className="limit">
+        <label>Limit, if there is one<input type="number" name="limit" min={1} /></label>
+        <select name="unit" aria-label="Limit in"><option>words</option><option>characters</option></select>
+      </div>
+      <label>Your notes<textarea name="notes" rows={2} placeholder="Optional. An example to use, or how you feel about it" /></label>
+      <Submit>Write my answer</Submit>
+    </form>
+  );
+}
+
+export function Questions({ replies, facts, answers }: { replies: { reply: Reply; problems: string[] }[]; facts: Fact[]; answers: Answer[] }) {
+  if (!replies.length) return <p className="card sub">None yet. Paste a question from the form, and Claude answers it from your profile.</p>;
+  return (
+    <ul className="qas">
+      {replies.map(({ reply, problems }, i) => (
+        <Row key={reply.id} r={reply} problems={problems} startOpen={i === 0} facts={facts}
+          kept={answers.some((a) => a.question === reply.question && a.answer === reply.text)} />
+      ))}
+    </ul>
   );
 }
 

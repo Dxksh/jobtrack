@@ -6,6 +6,7 @@ export function today(now = new Date()): string {
 const at = (d: string) => new Date(d.length === 10 ? `${d}T12:00` : d);
 
 export const day = (d: string) => at(d).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+export const longDay = (d: string) => at(d).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
 export const shortDay = (d: string) => at(d).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 export const weekday = (d: string) => at(d).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "long" });
 export const dayAndTime = (d: string) =>

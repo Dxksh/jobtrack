@@ -22,13 +22,14 @@ export function AnswerList({ answers, companies, company, manage = false }: {
   const q = query.trim().toLowerCase();
   const shown = answers.filter((a) => `${a.question} ${a.answer}`.toLowerCase().includes(q));
   return (
-    <>
+    <div className={manage ? "list" : "list slim"}>
       <input className="find" type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search your answers" aria-label="Search your answers" />
       <ul className="answers">
         {shown.map((a) => <Row key={a.id} a={a} other={namesAnother(`${a.question} ${a.answer}`, companies, company)} company={company} manage={manage} />)}
         {!shown.length && <li><p className="sub">No saved answers match.</p></li>}
       </ul>
-    </>
+      {!manage && <Link className="text" href="/answers">See all answers</Link>}
+    </div>
   );
 }
 
@@ -56,7 +57,7 @@ function Row({ a, other, company, manage }: { a: Answer; other?: string; company
         <b>{a.question}</b>
         <p className={long && !open ? "said short" : "said"}>{a.answer}</p>
         {long && <button type="button" className="text" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Show less" : "Show all"}</button>}
-        {other && <p className="bad">This names {other}.{company !== undefined && ` Change it before you send it${company ? ` to ${company}` : ""}.`}</p>}
+        {other && <p className="warn"><b>Check first:</b> this names {other}.{company !== undefined && ` Change it before you send it${company ? ` to ${company}` : ""}.`}</p>}
       </div>
       <div className="row">
         {manage && <button type="button" className="text" onClick={() => setDraft({ question: a.question, answer: a.answer })}>Edit</button>}

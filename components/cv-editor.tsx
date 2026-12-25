@@ -31,7 +31,7 @@ export function CvEditor({ jobId, cv, flags, facts, contact, templates, folder }
   );
 
   return (
-    <div className="cv">
+    <div className="cols cv">
       <article className="sheet" aria-label="Your CV">
         <p className="name">{contact.name}</p>
         <p className="addr">{[contact.phone, contact.location].filter(Boolean).join(" ⋄ ")}<br />{contact.links.map((l) => l.label).join(" ⋄ ")}</p>
@@ -48,11 +48,9 @@ export function CvEditor({ jobId, cv, flags, facts, contact, templates, folder }
       </article>
 
       <aside className="side">
-        <section>
-          <p className="state">
-            {cv.pages === 1 ? "Fits on one page." : <strong className="bad">Runs to {cv.pages} pages.</strong>}{" "}
-            {flagged.length > 0 && <strong className="bad">{flagged.length} {flagged.length === 1 ? "line" : "lines"} to check.</strong>}
-          </p>
+        <section className="card">
+          <h2 className={cv.pages > 1 ? "bad" : ""}>{cv.pages === 1 ? "Fits on one page" : `Runs to ${cv.pages} pages`}</h2>
+          {flagged.length > 0 && <p className="bad"><b>{flagged.length} {flagged.length === 1 ? "line" : "lines"} to check</b></p>}
           <div className="row">
             {cv.pages > 1
               ? <form action={shorten.bind(null, jobId)}><Submit>Shorten to one page</Submit></form>
@@ -63,14 +61,14 @@ export function CvEditor({ jobId, cv, flags, facts, contact, templates, folder }
           {rewriting && (
             <form action={startCv.bind(null, jobId)} className="rewrite">
               <label>What should change?<textarea name="note" rows={3} placeholder="Optional. For example: more about data, less about mobile" /></label>
-              <select className="plain" name="templateId" aria-label="CV to start from" defaultValue={cv.templateId}>
+              <select name="templateId" aria-label="CV to start from" defaultValue={cv.templateId}>
                 {templates.map((t) => <option key={t.id} value={t.id}>{t.name} CV</option>)}
               </select>
               <p className="sub">This replaces the whole CV, including your own edits.</p>
               <Submit className="plain">Write it again</Submit>
             </form>
           )}
-          <p className="changes">{summary.count && <b>{summary.count}</b>}{summary.rest}</p>
+          <p>{summary.count && <b>{summary.count}</b>}{summary.rest}</p>
           {summary.count && (
             <label className="tick"><input type="checkbox" checked={marking} onChange={(e) => setMarking(e.target.checked)} />Show changes on the CV</label>
           )}
@@ -80,12 +78,10 @@ export function CvEditor({ jobId, cv, flags, facts, contact, templates, folder }
           if (next) setPicked(next.id);
         }} />}
         {cv.leftOut.length > 0 && (
-          <section>
-            <details className="more">
-              <summary>See {cv.leftOut.length} {cv.leftOut.length === 1 ? "line" : "lines"} left out</summary>
-              <ul>{cv.leftOut.map((t) => <li key={t}>{t}</li>)}</ul>
-            </details>
-          </section>
+          <details className="card more">
+            <summary>See {cv.leftOut.length} {cv.leftOut.length === 1 ? "line" : "lines"} left out</summary>
+            <ul>{cv.leftOut.map((t) => <li key={t}>{t}</li>)}</ul>
+          </details>
         )}
       </aside>
     </div>
@@ -104,12 +100,12 @@ function Before({ line, templateName }: { line: Line; templateName: string }) {
   if (change === "new") return <p>New line. It isn’t on your {templateName} CV.</p>;
   if (change === "same") return <p>Same as on your {templateName} CV.</p>;
   return (
-    <>
-      <h2>Before</h2>
+    <div>
+      <h3>Before</h3>
       <p className="old">
         {compareWords(line.was!, line.text).before.map((p, i) => <Fragment key={i}>{i > 0 && " "}{p.changed ? <del>{p.text}</del> : p.text}</Fragment>)}
       </p>
-    </>
+    </div>
   );
 }
 
@@ -140,8 +136,8 @@ function LinePanel({ jobId, line, problems, facts, templateName, onNext }: {
     });
 
   return (
-    <section aria-live="polite">
-      {problems && <h2>Why this is flagged</h2>}
+    <section className="card" aria-live="polite">
+      <h2>{problems ? "Why this is flagged" : "The line you picked"}</h2>
       {problems?.map((p) => <p key={p}>{p}</p>)}
       {line.accepted && <p className="sub">You said this line is right.</p>}
       <Before line={line} templateName={templateName} />
@@ -152,7 +148,7 @@ function LinePanel({ jobId, line, problems, facts, templateName, onNext }: {
           <button type="button" className="text" disabled={pending} onClick={() => act(() => removeLine(jobId, line.id))}>Remove</button>
         </div>
       ) : (
-        <div className="rewrite">
+        <>
           <label>New wording<textarea rows={6} value={draft} onChange={(e) => setDraft(e.target.value)} /></label>
           <div className="row">
             <button type="button" className="primary" disabled={pending || !draft.trim()} onClick={() => act(() => editLine(jobId, line.id, draft), () => setDraft(null))}>
@@ -160,7 +156,7 @@ function LinePanel({ jobId, line, problems, facts, templateName, onNext }: {
             </button>
             <button type="button" className="text" onClick={() => setDraft(null)}>Cancel</button>
           </div>
-        </div>
+        </>
       )}
       {error && <p className="bad" role="alert">{error}</p>}
       {cited.length > 0 && (

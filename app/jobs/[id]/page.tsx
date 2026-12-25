@@ -11,9 +11,9 @@ import { FitStep } from "@/components/fit-step";
 import { NextStep, StagePicker } from "@/components/job-head";
 import { LetterEditor, LetterForm } from "@/components/letter";
 import { Prepare } from "@/components/prepare";
-import { Questions } from "@/components/questions";
+import { AskQuestion, Questions } from "@/components/questions";
 import { prepFlags, replyFlags } from "@/lib/check";
-import { day, today } from "@/lib/dates";
+import { longDay, today } from "@/lib/dates";
 import * as db from "@/lib/db";
 import { cvFlags, letterState, visaCheck } from "@/lib/overview";
 import { drafted } from "@/lib/prep";
@@ -46,23 +46,25 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
   const replies = db.replies(job.id);
   const templates = db.templates();
   const folder = path.basename(saveFolder() ?? "");
-  const closes = job.closes && `${job.closes < today() ? "Closed" : "Closes"} ${day(job.closes)}.`;
+  const closes = job.closes && `${job.closes < today() ? "Closed" : "Closes"} ${longDay(job.closes)}.`;
   const place = [job.company, job.location].filter(Boolean).join(", ");
 
   return (
     <>
       {(job.busy || replies.some((r) => r.writing) || preps.some((p) => p.writing)) && <Watch />}
-      <div className="jobhead">
-        <div>
-          <h1>{job.title || "New job"}</h1>
-          <p className="sub">{[place && `${place}.`, closes].filter(Boolean).join(" ")}</p>
+      <div className="jobtop">
+        <div className="jobhead">
+          <div>
+            <h1>{job.title || "New job"}</h1>
+            <p>{[place && `${place}.`, closes].filter(Boolean).join(" ")}</p>
+          </div>
+          <StagePicker job={job} />
         </div>
-        <StagePicker job={job} />
+        <NextStep job={job} step={todo} tab={tab} />
+        <nav className="tabs" aria-label="Job">
+          {TABS.map(([id, label]) => <Link key={id} href={`/jobs/${job.id}?tab=${id}`} aria-current={id === tab ? "page" : undefined}>{label}</Link>)}
+        </nav>
       </div>
-      <NextStep job={job} step={todo} tab={tab} />
-      <nav className="tabs" aria-label="Job">
-        {TABS.map(([id, label]) => <Link key={id} href={`/jobs/${job.id}?tab=${id}`} aria-current={id === tab ? "page" : undefined}>{label}</Link>)}
-      </nav>
 
       {job.error && (tab === "fit" || tab === "cv" || tab === "letter") && (
         <div className="notice" role="alert">
@@ -86,17 +88,17 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
             jobId={job.id} cv={cv} flags={flagged} facts={facts} contact={db.contact()} templates={templates} folder={folder}
           />
         ) : (
-          <div className="narrow">
+          <section className="card narrow">
             <h2>No CV for this job yet</h2>
             {job.fit ? (
               <form action={startCv.bind(null, job.id)} className="row">
-                <select className="plain" name="templateId" aria-label="CV to start from" defaultValue={job.fit.templateId}>
+                <select name="templateId" aria-label="CV to start from" defaultValue={job.fit.templateId}>
                   {templates.map((t) => <option key={t.id} value={t.id}>{t.name} CV</option>)}
                 </select>
                 <Submit>Write my CV</Submit>
               </form>
             ) : <p className="sub">Check the fit first.</p>}
-          </div>
+          </section>
         )
       )}
 
@@ -107,15 +109,18 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
       )}
 
       {tab === "questions" && (
-        <div className="two">
+        <div className="cols">
           <section>
             <h2>On the application form</h2>
-            <Questions jobId={job.id} replies={replies.map((r) => ({ reply: r, problems: replyFlags(r, job, facts, entries) }))} facts={facts} answers={db.answers()} />
+            <Questions replies={replies.map((r) => ({ reply: r, problems: replyFlags(r, job, facts, entries) }))} facts={facts} answers={db.answers()} />
           </section>
-          <section>
-            <h2>Saved answers</h2>
-            <AnswerList answers={db.answers()} companies={db.jobs().map((j) => j.company)} company={job.company} />
-          </section>
+          <div>
+            <AskQuestion jobId={job.id} />
+            <section className="card">
+              <h2>Saved answers</h2>
+              <AnswerList answers={db.answers()} companies={db.jobs().map((j) => j.company)} company={job.company} />
+            </section>
+          </div>
         </div>
       )}
 
@@ -127,23 +132,21 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
 }
 
 function Working({ title, detail }: { title: string; detail: string }) {
-  return <div className="working" role="status"><h2>{title}</h2><p className="sub">{detail} You can leave this page and come back.</p></div>;
+  return <section className="card working" role="status"><h2>{title}</h2><p className="sub">{detail} You can leave this page and come back.</p></section>;
 }
 
 /** Shown when the app couldn't read the link. */
 function PastePosting({ id, url }: { id: string; url: string }) {
   return (
-    <section className="narrow">
+    <form action={addPosting.bind(null, id)} className="card narrow">
       <h2><label htmlFor="posting">Paste the job description</label></h2>
       <p className="sub">Your link is saved with the job. <a href={url} target="_blank" rel="noreferrer">Open the posting</a></p>
-      <form action={addPosting.bind(null, id)} className="rewrite">
-        <textarea id="posting" name="posting" rows={10} required />
-        <Submit>Check the fit</Submit>
-      </form>
-    </section>
+      <textarea id="posting" name="posting" rows={10} required />
+      <Submit>Check the fit</Submit>
+    </form>
   );
 }
 
 function Posting({ text }: { text: string }) {
-  return <section className="narrow"><h2>The posting</h2><p className="posting">{text}</p></section>;
+  return <section className="card"><h2>The posting</h2><p className="posting">{text}</p></section>;
 }

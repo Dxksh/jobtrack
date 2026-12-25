@@ -15,14 +15,14 @@ export function Prepare({ jobId, items, facts }: { jobId: string; items: Item[];
   const suggesting = items.some(({ prep }) => prep.question === "" && prep.writing);
   if (practising !== null && ready.length) return <Practice list={ready} first={practising} onStop={() => setPractising(null)} />;
   return (
-    <div className="prep">
+    <div className="cols">
       <section>
-        <div className="top"><h2>Your questions</h2>{ready.length > 1 && <button type="button" className="plain" onClick={() => setPractising(ready[0].id)}>Practise them all</button>}</div>
+        <div className="head"><h2>Your questions</h2>{ready.length > 1 && <button type="button" className="plain" onClick={() => setPractising(ready[0].id)}>Practise them all</button>}</div>
         {items.length === 0
-          ? <p className="empty">None yet. Paste questions you’ve been given or want to practise, or let Claude suggest some.</p>
+          ? <p className="card sub">None yet. Paste questions you’ve been given or want to practise, or let Claude suggest some.</p>
           : <ul className="qas">{items.map((i, n) => <Row key={i.prep.id} {...i} facts={facts} startOpen={n === 0} onPractise={() => setPractising(i.prep.id)} />)}</ul>}
       </section>
-      <aside>
+      <div>
         <form className="card" action={addPreps.bind(null, jobId)}>
           <h2>Add questions</h2>
           <label>Paste one or more, each on its own line<textarea name="questions" rows={5} required placeholder="Tell us about a time you worked in a team" /></label>
@@ -33,7 +33,7 @@ export function Prepare({ jobId, items, facts }: { jobId: string; items: Item[];
           <p className="sub">Claude picks five likely ones from the job posting and drafts notes for each.</p>
           {suggesting ? <p>Choosing them now.</p> : <Submit className="plain">Suggest questions</Submit>}
         </form>
-      </aside>
+      </div>
     </div>
   );
 }
@@ -133,12 +133,12 @@ function Practice({ list, first, onStop }: { list: Prep[]; first: string; onStop
   const left = phase === "ready" ? think : phase === "think" ? think - spent : phase === "answer" ? think + answer - spent : 0;
   const begin = () => { const t = Date.now(); setNow(t); setStarted(t); };
   const pick = (label: string, value: number, set: (n: number) => void, options: number[]) => (
-    <label>{label}<select className="plain" value={value} disabled={running} onChange={(e) => { set(Number(e.target.value)); setStarted(null); }}>
+    <label>{label}<select value={value} disabled={running} onChange={(e) => { set(Number(e.target.value)); setStarted(null); }}>
       {options.map((s) => <option key={s} value={s}>{s < 60 ? `${s} seconds` : `${s / 60} ${s === 60 ? "minute" : "minutes"}`}</option>)}
     </select></label>
   );
   return (
-    <section className="practice" aria-label="Practice">
+    <section className="card practice" aria-label="Practice">
       {list.length > 1 && <p className="sub">Question {at + 1} of {list.length}</p>}
       <h2>{p.question}</h2>
       <div>
