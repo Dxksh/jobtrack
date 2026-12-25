@@ -7,14 +7,16 @@ const PAGES = [["/", "Home"], ["/applications", "Applications"], ["/answers", "A
 
 export function Nav() {
   const path = usePathname();
+  const current = (href: string) => (path === href ? "page" : href === "/applications" && path.startsWith("/jobs/") ? true : undefined);
   return (
-    <header className="bar">
-      <Link href="/" className="brand">Jobtrack</Link>
-      <nav>
-        {PAGES.map(([href, label]) => (
-          <Link key={href} href={href} aria-current={path === href ? "page" : undefined}>{label}</Link>
-        ))}
-      </nav>
+    <header className="menu">
+      <div>
+        <Link href="/" className="brand">Jobtrack</Link>
+        <Link href="/add" className="add" aria-current={current("/add")}>Add a job</Link>
+        <nav aria-label="Main">
+          {PAGES.map(([href, label]) => <Link key={href} href={href} aria-current={current(href)}>{label}</Link>)}
+        </nav>
+      </div>
     </header>
   );
 }
