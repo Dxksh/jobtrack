@@ -40,6 +40,8 @@ const titles = (list: { title: string }[]) => list.map((j) => j.title).sort();
 beforeEach(() => {
   for (const j of db.foundJobs()) db.deleteFound(j.id);
   for (const j of db.jobs()) db.deleteJob(j.id);
+  const last = db.lastCheck();
+  if (last) db.updateCheck(last.id, { busy: [] });
   db.saveWants({ roles: ["Software engineer", "Data analyst"], places: ["Leeds", "Rest of the UK"], kinds: ["scheme", "permanent"], minPay: 30_000 });
 });
 
@@ -207,4 +209,50 @@ test("an application somewhere he can already work isn’t checked against the U
   assert.equal(visaCheck(db.job(id)!)!.say, "You don’t need a visa there.");
   db.updateJob(id, { location: "Leeds, UK" });
   assert.match(visaCheck(db.job(id)!)!.say, /Ashlar Rail/);
+});
+
+const DAY = 86_400_000;
+const ago = (days: number) => new Date(Date.now() - days * DAY).toISOString().slice(0, 10);
+
+test("jobs on the list are opened again another day, and ones that have closed go", async () => {
+  const [stays, goes] = [listed("Graduate Software Engineer", "Ashlar Rail"), listed("Graduate Data Analyst", "Tidewell Water")];
+  await check([stays, goes]);
+  assert.deepEqual(await check([stays, goes]), [], "once a day is enough");
+  for (const j of db.foundJobs()) db.updateFound(j.id, { triedOn: ago(1), openOn: ago(1), firstSeen: ago(1) });
+  await check([stays, goes], { [goes.title]: new LinkError("gone", "gone") });
+  assert.deepEqual(findings()!.worth.map((j) => [j.title, /still open today/.test(j.when)]), [[stays.title, true]]);
+});
+
+test("a posting read before is kept when its site can’t be read today", async () => {
+  const job = listed("Graduate Software Engineer", "Ashlar Rail");
+  await check([job]);
+  db.updateFound(db.foundJobs()[0].id, { triedOn: ago(1), openOn: ago(1) });
+  await check([job], { [job.title]: new LinkError("no", "unreadable") });
+  assert.equal(findings()!.worth[0].note, "");
+});
+
+test("a job that closed in one city is still open in another", async () => {
+  const [leeds, hull] = [listed("Graduate Software Engineer, Leeds", "Ashlar Rail"), listed("Graduate Software Engineer, Hull", "Ashlar Rail", { places: ["Hull, UK"] })];
+  await check([leeds, hull], { [leeds.title]: new LinkError("gone", "gone") });
+  assert.deepEqual(findings()!.worth.map((j) => j.url), [hull.url]);
+});
+
+test("jobs known to be open are shown before better ones that couldn’t be opened", async () => {
+  const jobs = Array.from({ length: 11 }, (_, i) => listed(`Graduate Software Engineer ${"ABCDEFGHIJK"[i]}`, `Firm ${i}`));
+  const open = listed("Graduate Data Analyst", "Ashlar Rail", { places: ["Hull, UK"] });
+  await check([...jobs, open], Object.fromEntries(jobs.map((j) => [j.title, new LinkError("no", "unreadable")])));
+  assert.ok(findings()!.worth.some((j) => j.title === open.title));
+});
+
+test("a job that closes and is listed again says so, and uses the new link", async () => {
+  await check([listed("Graduate Software Engineer", "Ashlar Rail")]);
+  const { id } = db.foundJobs()[0];
+  const again = listed("Graduate Software Engineer", "Ashlar Rail", { ref: "new", url: "https://ashlarrail.example/new" });
+  db.updateFound(id, { status: "closed", firstSeen: ago(5) });
+  await check([again]);
+  assert.equal(findings()!.worth[0].warnings.length, 0, "too soon to mean anything");
+  db.updateFound(id, { status: "closed", firstSeen: ago(40) });
+  await check([{ ...again, ref: "newer" }]);
+  assert.equal(findings()!.worth[0].url, again.url);
+  assert.match(findings()!.worth[0].warnings[0].say, /closed and was listed again/);
 });

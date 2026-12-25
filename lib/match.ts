@@ -159,6 +159,7 @@ export type Judged = {
 };
 export type Dropped = { dropped: "old" | "senior" | "role" | "place" | "kind" };
 
+const LONG_OPEN_DAYS = 90;
 const OLD_DAYS = 180;
 const TOO_OLD_DAYS = 365;
 
@@ -193,7 +194,9 @@ export function judge(job: Pick<FoundJob, "title" | "places" | "type" | "pay" | 
   const matters = needsVisa && place.uk !== false && !endsInTime;
   const warnings: Warning[] = [];
   const old = age > OLD_DAYS;
-  if (old) warnings.push({ say: `It was posted in ${month(job.posted)}, so it may have closed.` });
+  // Schemes are often open for months. Other jobs seldom are.
+  if (text && age > (kind?.name === "scheme" ? OLD_DAYS : LONG_OPEN_DAYS)) warnings.push({ say: `It’s been listed since ${month(job.posted)}, which can mean they aren’t really hiring.` });
+  else if (old) warnings.push({ say: `It was posted in ${month(job.posted)}, so it may have closed.` });
   const warn = (say: string, quote: string | null | undefined) => { if (quote) warnings.push({ say, quote }); };
   if (british?.level === "unclear") warn("The posting mentions British nationals.", british.quote);
   if (permanent?.level === "unclear") warn("Your visa may not be enough.", permanent.quote);

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { graduationYear, judge, kindOf, roleOf, tooSenior, type Judged } from "../lib/match.ts";
+import { addMonths } from "../lib/dates.ts";
 import { noVisaNeeded, placeOf } from "../lib/places.ts";
 import type { Entry, Wants } from "../lib/types.ts";
 
@@ -201,4 +202,12 @@ test("a place abroad where he can already work needs no visa", () => {
   assert.equal(settled(["Leeds, UK"]).abroad, false);
   assert.equal(noVisaNeeded(["Toronto, ON, Canada"], ["Toronto"]), true);
   for (const [places, list] of [[["Toronto; Leeds, UK"], ["Toronto"]], [["Paris, France"], ["Toronto"]], [["Toronto"], []], [[], ["Toronto"]], [["Leeds"], ["Leeds"]]]) assert.equal(noVisaNeeded(places, list), false, places[0]);
+});
+
+test("a job listed for months says so, but a scheme gets longer", () => {
+  const said = (title: string, posted: string, posting: string) => kept({ title, posted, posting }).warnings.map((w) => w.say).join();
+  const long = addMonths(ABOUT.today, -4);
+  assert.match(said("Software Engineer", long, "Build software."), /aren’t really hiring/);
+  assert.equal(said("Graduate Software Engineer", long, "Build software."), "");
+  assert.match(said("Graduate Software Engineer", addMonths(ABOUT.today, -8), ""), /may have closed/);
 });

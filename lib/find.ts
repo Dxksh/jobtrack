@@ -19,8 +19,18 @@ const SITES_AT_ONCE = 6;
 const SAME_SITE_GAP_MS = 1_000;
 /** Pages of one site that can fail in a row before the rest are left alone. */
 const FAILURES_ALLOWED = 3;
-/** Jobs he has finished with are forgotten once no source has listed them for this long. */
-const FORGET_AFTER_DAYS = 60;
+/** Jobs already on the list that are opened again each day, best first, to see whether they have closed. */
+const MOST_REOPENED = 20;
+/** A posting that couldn't be opened is tried again after this long. */
+const RETRY_AFTER_DAYS = 7;
+/** How long a job counts as open after it was last seen to be. */
+const STILL_OPEN_DAYS = 3;
+/** Other places a job is listed that are tried when its first link has closed. */
+const MOST_OTHER_LINKS = 2;
+/** A job that comes back sooner than this has only moved. */
+const RELISTED_AFTER_DAYS = 14;
+/** Jobs he has finished with are kept this long after they were last listed, to notice when one is listed again. */
+const FORGET_AFTER_DAYS = 180;
 
 // Preparing
 
@@ -114,7 +124,7 @@ async function check(wants: Wants, sources: Sources, busy: Set<string>, progress
   const fresh: FoundJob[] = [];
   for (const group of Map.groupBy(jobs, keyOf).values()) {
     const old = known.get(keyOf(group[0]));
-    if (old) db.updateFound(old.id, { lastSeen: today(), ...(old.status === "closed" && group.some((j) => !old.sources.some((s) => s.ref === j.ref)) ? { status: "open", posting: "", unopened: "" } : {}) });
+    if (old) db.updateFound(old.id, { lastSeen: today(), ...listedAgain(old, group, wants) });
     else if (!group.some((j) => applied.some((a) => isSameJob(a, j)))) fresh.push(asFound(group, wants));
   }
 
@@ -123,14 +133,30 @@ async function check(wants: Wants, sources: Sources, busy: Set<string>, progress
   for (const j of missing) if (j.sources.every((s) => gone.has(s.ref))) db.updateFound(j.id, { status: "closed" });
 
   const kept = fresh.map((job) => rate(job, wants)).filter((r) => r !== null);
-  const waiting = db.foundJobs().filter((j) => j.status === "open" && !j.posting && !j.unopened).map((job) => rate(job, wants)).filter((r) => r !== null);
-  const toOpen = [...kept, ...waiting].filter((r) => !r.judged.hidden && !busy.has(siteOf(r.job.url))).sort(byBest).slice(0, MOST_OPENED).map((r) => r.job);
+  const canOpen = (list: Rated[]) => list.filter((r) => !r.judged.hidden && !busy.has(siteOf(r.job.url))).sort(byBest);
+  const stored = db.foundJobs().filter((j) => j.status === "open").map((job) => rate(job, wants)).filter((r) => r !== null);
+  const again = canOpen(stored.filter(({ job }) => job.posting && job.triedOn !== today())).slice(0, MOST_REOPENED);
+  const unread = stored.filter(({ job }) => !job.posting && (!job.unopened || !job.triedOn || daysBetween(job.triedOn, today()) >= RETRY_AFTER_DAYS));
+  const toOpen = [...again, ...canOpen([...kept, ...unread]).slice(0, MOST_OPENED - again.length)].map((r) => r.job);
   const opened = await openPostings(toOpen, sources, { busy, onProgress: (done) => progress({ step: "open", done, total: toOpen.length }) });
 
   for (const { job } of kept) db.addFound({ ...job, ...opened.get(job.id) });
-  for (const { job } of waiting) if (opened.has(job.id)) db.updateFound(job.id, opened.get(job.id)!);
+  for (const { job } of [...again, ...unread]) {
+    const now = opened.get(job.id);
+    // A posting that was read before is kept when it can't be read today.
+    if (now) db.updateFound(job.id, job.posting && now.unopened ? { triedOn: now.triedOn } : now);
+  }
   tidy();
   return { seen: jobs.length, companies: new Set(jobs.map((j) => nameKey(j.company))).size, sources: [{ name: ONLINE, error }] };
+}
+
+/** What changes when a known job turns up under a new listing. */
+function listedAgain(old: FoundJob, group: Listed[], wants: Wants): Partial<FoundJob> {
+  if (group.some((j) => old.sources.some((s) => s.ref === j.ref))) return {};
+  const { url, sources, places } = asFound(group, wants);
+  const moved = { url, sources, places, triedOn: "" };
+  if (old.status !== "closed") return moved;
+  return { ...moved, status: "open", posting: "", unopened: "", ...(daysBetween(old.firstSeen, today()) >= RELISTED_AFTER_DAYS ? { relisted: today() } : {}) };
 }
 
 const isSameJob = (applied: Job, listed: Listed) => applied.url === listed.url || (keyOf({ ...applied, places: [applied.location] }) === keyOf(listed) && !!applied.company);
@@ -146,7 +172,7 @@ function asFound(group: Listed[], wants: Wants): FoundJob {
   };
 }
 
-type Opened = Partial<Pick<FoundJob, "posting" | "unopened" | "status" | "closes">>;
+type Opened = Partial<Pick<FoundJob, "posting" | "unopened" | "status" | "closes" | "url" | "triedOn" | "openOn">>;
 
 /** Whether the page is about this job, and not a careers home page it was sent on to. */
 function isAbout(posting: string, title: string): boolean {
@@ -163,30 +189,41 @@ function siteOf(url: string): string {
 
 /** Opens postings, a few sites at once but one page at a time from each. A job left out of the answer should be tried again another day.
  * Sites in `busy` are skipped, and ones that say they've had too many requests are added to it. */
-export async function openPostings(jobs: Pick<FoundJob, "id" | "title" | "url">[], { read, wait }: Pick<Sources, "read" | "wait">, { busy = new Set<string>(), onProgress = (() => {}) as (done: number) => void } = {}) {
+export async function openPostings(jobs: (Pick<FoundJob, "id" | "title" | "url"> & Partial<Pick<FoundJob, "sources">>)[], { read, wait }: Pick<Sources, "read" | "wait">, { busy = new Set<string>(), onProgress = (() => {}) as (done: number) => void } = {}) {
   const opened = new Map<string, Opened>();
   const sites = [...Map.groupBy(jobs, (j) => siteOf(j.url))];
   let done = 0;
   const readSite = async ([site, list]: (typeof sites)[number]) => {
     let failures = 0;
     let stop: "" | "busy" | "refused" = busy.has(site) ? "busy" : "";
-    for (const [i, job] of list.entries()) {
-      if (stop === "refused") opened.set(job.id, { unopened: "refused" });
-      if (!stop) {
-        if (i) await wait();
+    let first = true;
+    const unopened = (job: (typeof jobs)[number], why: string) => opened.set(job.id, { unopened: why, triedOn: today() });
+    for (const job of list) {
+      if (stop === "refused") unopened(job, stop);
+      // A job in several cities can close in one and stay open in another.
+      const links = [...new Set([job.url, ...(job.sources ?? []).map((s) => s.url).filter((url) => siteOf(url) === site)])].slice(0, 1 + MOST_OTHER_LINKS);
+      for (const url of stop ? [] : links) {
+        if (!first) await wait();
+        first = false;
         try {
-          const posting = await read(job.url);
+          const posting = await read(url);
           failures = 0;
-          opened.set(job.id, isAbout(posting, job.title) ? { posting, closes: closesOn(posting, today()) } : { unopened: "unreadable" });
+          if (isAbout(posting, job.title)) opened.set(job.id, { posting, unopened: "", closes: closesOn(posting, today()), url, triedOn: today(), openOn: today() });
+          else unopened(job, "unreadable");
         } catch (e) {
           const problem = e instanceof LinkError ? e.problem : "unreadable";
           if (!(e instanceof LinkError)) console.error(e);
-          if (problem === "gone") opened.set(job.id, { status: "closed" });
-          else if (problem === "unreadable" || problem === "refused") opened.set(job.id, { unopened: problem });
+          if (problem === "gone") {
+            opened.set(job.id, { status: "closed", triedOn: today() });
+            continue;
+          }
+          opened.delete(job.id);
+          if (problem === "unreadable" || problem === "refused") unopened(job, problem);
           if (problem === "busy") busy.add(site);
           if (problem === "busy" || problem === "refused") stop = problem;
-          else if (problem !== "gone" && ++failures === FAILURES_ALLOWED) stop = problem === "unreadable" ? "refused" : "busy";
+          else if (++failures === FAILURES_ALLOWED) stop = problem === "unreadable" ? "refused" : "busy";
         }
+        break;
       }
       onProgress(++done);
     }
@@ -231,16 +268,27 @@ function sponsorText({ judged: { sponsorship: s, abroad }, listed, job }: Rated)
   return `${place}; the posting ${s.says === "unclear" ? "mentions sponsorship but isn’t clear" : "doesn’t mention sponsorship"}.`;
 }
 
-function card(r: Rated, applied: Job[]): Card {
+const isStillOpen = (j: FoundJob) => !!j.openOn && daysBetween(j.openOn, today()) <= STILL_OPEN_DAYS;
+
+/** Facts about closing jobs and listing them again, as no public record of false job adverts exists. */
+function relistings(job: FoundJob, all: FoundJob[]): Warning[] {
+  const others = all.filter((j) => j.relisted && j.id !== job.id && sameCompany(j.company, job.company)).length;
+  return [
+    job.relisted && `This job closed and was listed again on ${shortDay(job.relisted)}, which can mean they aren’t really hiring.`,
+    others > 1 && `This company has closed ${others} other jobs and then listed them again.`,
+  ].filter((say) => !!say).map((say) => ({ say: String(say) }));
+}
+
+function card(r: Rated, applied: Job[], all: FoundJob[]): Card {
   const { job, judged } = r;
   const twin = applied.some((a) => sameCompany(a.company, job.company) && similar(a.title, job.title));
   const note = [
-    !job.posting && (job.unopened ? "Couldn’t open the posting, so check it yourself." : "The posting hasn’t been opened yet."),
+    !job.posting && (job.unopened ? "Couldn’t open the posting, so check it’s still open." : "The posting hasn’t been opened yet, so it may have closed."),
     twin && "You may already have this one in Applications.",
   ].filter(Boolean).join(" ");
-  const warnings = judged.hidden ? [{ say: `${judged.hidden.say}.`, quote: judged.hidden.quote }, ...judged.warnings] : judged.warnings;
+  const warnings = [...(judged.hidden ? [{ say: `${judged.hidden.say}.`, quote: judged.hidden.quote }] : []), ...judged.warnings, ...relistings(job, all)];
   return {
-    id: job.id, title: job.title, company: job.company, url: job.url, when: job.firstSeen === today() ? "new today" : `found ${shortDay(job.firstSeen)}`,
+    id: job.id, title: job.title, company: job.company, url: job.url, when: job.firstSeen === today() ? "new today" : `found ${shortDay(job.firstSeen)}${job.openOn === today() ? ", still open today" : ""}`,
     place: judged.place.name || "Not stated", kind: judged.kind?.label ?? "Not stated", pay: payText(judged.pay), closes: job.closes,
     sponsor: sponsorText(r), note, warnings, score: r.score, missing: r.missing,
   };
@@ -251,16 +299,19 @@ export function findings() {
   const wants = db.wants();
   if (!wants) return null;
   const applied = db.jobs();
-  const rated = db.foundJobs().filter((j) => j.status === "open" && !(j.closes && j.closes < today())).map((j) => rate(j, wants)).filter((r) => r !== null)
+  const all = db.foundJobs();
+  const rated = all.filter((j) => j.status === "open" && !(j.closes && j.closes < today())).map((j) => rate(j, wants)).filter((r) => r !== null)
     .sort((a, b) => byBest(a, b) || Number(!a.job.posting) - Number(!b.job.posting));
   const hidden = rated.filter((r) => r.judged.hidden && !r.job.shown);
   const seen = rated.filter((r) => !r.judged.hidden || r.job.shown);
-  const top = new Set(seen.filter((r) => !r.lower && (r.score ?? 0) >= WORTH_A_LOOK).slice(0, MOST_SHOWN));
+  // Jobs known to be open come first, so he isn't sent to ones that have closed.
+  const worth = seen.filter((r) => !r.lower && (r.score ?? 0) >= WORTH_A_LOOK).sort((a, b) => Number(isStillOpen(b.job)) - Number(isStillOpen(a.job))).slice(0, MOST_SHOWN);
+  const top = new Set(seen.filter((r) => worth.includes(r)));
   const check = db.lastCheck();
   return {
     wants, check, running: check?.finishedAt === "",
-    worth: [...top].map((r) => card(r, applied)),
-    rest: seen.filter((r) => !top.has(r)).map((r) => card(r, applied)),
+    worth: [...top].map((r) => card(r, applied, all)),
+    rest: seen.filter((r) => !top.has(r)).map((r) => card(r, applied, all)),
     hidden: hidden.map(({ job, judged }): HiddenJob => ({ id: job.id, title: job.title, company: job.company, place: judged.place.name, url: job.url, say: judged.hidden!.say, quote: judged.hidden!.quote })),
     problems: (wants.online !== false && check?.sources.filter((s) => s.error)) || [],
   };

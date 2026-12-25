@@ -203,6 +203,10 @@ const setFound = (id: string, change: Parameters<typeof db.updateFound>[1]) => {
 export async function dismissFound(id: string) {
   setFound(id, { status: "dismissed" });
 }
+/** For a job he found had closed. */
+export async function closeFound(id: string) {
+  setFound(id, { status: "closed" });
+}
 export async function restoreFound(id: string) {
   setFound(id, { status: "open" });
 }

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState, useTransition } from "react";
-import { addFound, checkIfDue, dismissFound, restoreFound, showHidden, undoFound } from "@/app/actions";
+import { addFound, checkIfDue, closeFound, dismissFound, restoreFound, showHidden, undoFound } from "@/app/actions";
 import { day, shortDay } from "@/lib/dates";
 import type { Card, HiddenJob } from "@/lib/find";
 
@@ -33,9 +33,9 @@ function Ring({ score }: { score: number }) {
 const Outside = ({ href, className, children }: { href: string; className?: string; children: React.ReactNode }) =>
   <a href={href} className={className} target="_blank" rel="noreferrer">{children}</a>;
 
-type Act = { add: (job: Card) => void; dismiss: (job: Card) => void; pending: boolean };
+type Act = { add: (job: Card) => void; dismiss: (job: Card) => void; close: (job: Card) => void; pending: boolean };
 
-function FoundCard({ job, add, dismiss, pending }: { job: Card } & Act) {
+function FoundCard({ job, add, dismiss, close, pending }: { job: Card } & Act) {
   return (
     <article className="found">
       <div>
@@ -58,6 +58,7 @@ function FoundCard({ job, add, dismiss, pending }: { job: Card } & Act) {
           <button type="button" className="primary" disabled={pending} onClick={() => add(job)}>Add</button>
           <button type="button" className="plain" disabled={pending} onClick={() => dismiss(job)}>Not interested</button>
           <Outside href={job.url} className="text">Open the posting</Outside>
+          <button type="button" className="text" disabled={pending} onClick={() => close(job)}>It’s closed</button>
         </div>
       </div>
       <div className="ratings">
@@ -68,7 +69,7 @@ function FoundCard({ job, add, dismiss, pending }: { job: Card } & Act) {
   );
 }
 
-function FoundRow({ job, add, dismiss, pending }: { job: Card } & Act) {
+function FoundRow({ job, add, dismiss, close, pending }: { job: Card } & Act) {
   return (
     <li>
       <div>
@@ -79,6 +80,7 @@ function FoundRow({ job, add, dismiss, pending }: { job: Card } & Act) {
       </div>
       <span className="score">{job.score !== null && `Preferences ${job.score}`}</span>
       <div className="row">
+        <button type="button" className="text" disabled={pending} onClick={() => close(job)}>It’s closed</button>
         <button type="button" className="text" disabled={pending} onClick={() => dismiss(job)}>Not interested</button>
         <button type="button" className="plain" disabled={pending} onClick={() => add(job)}>Add</button>
       </div>
@@ -88,7 +90,7 @@ function FoundRow({ job, add, dismiss, pending }: { job: Card } & Act) {
 
 type List = "worth" | "rest";
 /** A job he has just dealt with. Its line stays where the job was until he leaves the page. */
-type Done = { job: Card; list: List; at: number; how: "added" | "dismissed"; jobId: string };
+type Done = { job: Card; list: List; at: number; how: "added" | "dismissed" | "closed"; jobId: string };
 const MORE = 25;
 
 export function FoundLists({ worth, rest, hidden, problems, heading }: {
@@ -108,7 +110,9 @@ export function FoundLists({ worth, rest, hidden, problems, heading }: {
     }
   });
   const finish = (job: Card, list: List, at: number, how: Done["how"]) => act(async () => {
-    const jobId = how === "added" ? await addFound(job.id) : (await dismissFound(job.id), "");
+    const jobId = how === "added" ? await addFound(job.id) : "";
+    if (how === "dismissed") await dismissFound(job.id);
+    if (how === "closed") await closeFound(job.id);
     setDone((d) => [...d.filter((x) => x.job.id !== job.id), { job, list, at, how, jobId }]);
   });
   const undo = (d: Done) => act(async () => {
@@ -125,14 +129,14 @@ export function FoundLists({ worth, rest, hidden, problems, heading }: {
   };
   const undoLine = (d: Done) => (
     <>
-      <span role="status">{d.how === "added" ? <>Added <b>{d.job.title}</b> to Applications.</> : <><b>{d.job.title}</b> won’t show again.</>}</span>
+      <span role="status">{d.how === "added" ? <>Added <b>{d.job.title}</b> to Applications.</> : <><b>{d.job.title}</b> {d.how === "closed" ? "is marked as closed." : "won’t show again."}</>}</span>
       <span className="row">
         {d.jobId && <Link className="text" href={`/jobs/${d.jobId}`}>Open it</Link>}
         <button type="button" className="text" disabled={pending} onClick={() => undo(d)}>Undo</button>
       </span>
     </>
   );
-  const acts = (list: List, at: number): Act => ({ add: (j) => finish(j, list, at, "added"), dismiss: (j) => finish(j, list, at, "dismissed"), pending });
+  const acts = (list: List, at: number): Act => ({ add: (j) => finish(j, list, at, "added"), dismiss: (j) => finish(j, list, at, "dismissed"), close: (j) => finish(j, list, at, "closed"), pending });
   const tabs = [["rest", "Everything else", rest.length], ["hidden", "Hidden", hidden.length], ["problems", "Couldn’t check", problems.length]] as const;
 
   return (

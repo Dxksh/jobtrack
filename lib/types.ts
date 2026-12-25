@@ -212,6 +212,11 @@ export type FoundJob = {
   jobId: string;
   firstSeen: string;
   lastSeen: string;
+  /** The last day its posting was tried, and the last day it was seen to be open. */
+  triedOn?: string;
+  openOn?: string;
+  /** The day it was listed again after closing. */
+  relisted?: string;
 };
 /** One run through the sources. */
 export type Check = {

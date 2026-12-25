@@ -3,6 +3,7 @@ import http from "node:http";
 import https from "node:https";
 import { BlockList, isIP, type LookupFunction } from "node:net";
 import { createGunzip } from "node:zlib";
+import { feedOf, greenhouseLookup, type Feed } from "./boards.ts";
 import { saysClosed } from "./wording.ts";
 
 export type LinkProblem = "gone" | "busy" | "refused" | "unreachable" | "unreadable";
@@ -128,25 +129,26 @@ function listedJobs(html: string): Json[] {
   return found;
 }
 
+/** Some sites escape the description's HTML a second time. */
+const bodyText = (html: string) => toText(/<\w/.test(html) ? html : decode(html));
+
 function describe(job: Json): string {
-  // Some sites escape the description's HTML a second time.
-  const raw = String(job.description ?? "");
-  const body = toText(/<\w/.test(raw) ? raw : decode(raw));
+  const body = bodyText(String(job.description ?? ""));
   if (body.length < SHORTEST_DESCRIPTION) return "";
   const places = list(job.jobLocation).map((l) => {
     const a = isObject(l) ? l.address : null;
     return isObject(a) ? [a.addressLocality, a.addressRegion, isObject(a.addressCountry) ? a.addressCountry.name : a.addressCountry].map(words).filter(Boolean).join(", ") : words(a);
   });
   const until = words(job.validThrough).match(/^\d{4}-\d\d-\d\d/)?.[0];
-  const top = [
+  return withDetails([
     ["Job", words(job.title)],
     ["Company", words(isObject(job.hiringOrganization) ? job.hiringOrganization.name : job.hiringOrganization)],
     ["Location", [...new Set(places.filter(Boolean))].join("; ")],
     ["Contract", list(job.employmentType).map(words).join(", ").replaceAll("_", " ").toLowerCase()],
     ["Listed until", until ?? ""],
-  ];
-  return `${top.filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join("\n")}\n\n${body}`;
+  ], body);
 }
+const withDetails = (top: [string, string][], body: string) => `${top.filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join("\n")}\n\n${body}`;
 
 const OTHER_JOBS = /\n(similar|related|recommended|more) (jobs|roles|vacancies)\b|\npeople also viewed\b/i;
 
@@ -197,10 +199,12 @@ function get(url: URL, signal: AbortSignal): Promise<Page> {
   return new Promise((resolve, reject) => {
     const request = (url.protocol === "https:" ? https : http).get(url, {
       signal, lookup: publicLookup,
-      headers: { "user-agent": "Mozilla/5.0 (compatible; Jobtrack)", accept: "text/html", "accept-language": "en-GB,en", "accept-encoding": "gzip" },
+      headers: { "user-agent": "Mozilla/5.0 (compatible; Jobtrack)", accept: "text/html, application/json", "accept-language": "en-GB,en", "accept-encoding": "gzip" },
     }, (r) => {
       const page = { status: r.statusCode ?? 0, location: r.headers.location ?? "", html: "" };
-      if (page.status !== 200 || !/html/i.test(r.headers["content-type"] ?? "")) {
+      const type = r.headers["content-type"] ?? "";
+      // Workday explains a refusal in the answer itself.
+      if (!(page.status === 200 && /html|json/i.test(type)) && !(page.status === 403 && /json/i.test(type))) {
         r.destroy();
         return resolve(page);
       }
@@ -241,23 +245,56 @@ export async function openPublic(link: string, read = get): Promise<Page & { url
   throw new Error("Too many redirects");
 }
 
-/** Opens a link and returns the job description on it. No AI is involved. */
-export async function readLink(link: string, open: (link: string) => ReturnType<typeof openPublic> = openPublic): Promise<string> {
-  const paste = "Paste the job description below instead.";
-  let page: Awaited<ReturnType<typeof openPublic>>;
+type Open = (link: string) => ReturnType<typeof openPublic>;
+const PASTE = "Paste the job description below instead.";
+
+/** Opens a page, turning anything that stops us reading it into a problem he can act on. */
+async function visit(link: string, open: Open) {
   try {
-    page = await open(link);
+    return await open(link);
   } catch (e) {
     console.error(e);
-    throw new LinkError(`That link didn’t open. ${paste}`, "unreachable");
+    throw new LinkError(`That link didn’t open. ${PASTE}`, "unreachable");
   }
-  const gone = () => new LinkError("That page doesn’t exist any more, so the job may have closed. If you have the description, paste it below.", "gone");
+}
+const gone = () => new LinkError("That page doesn’t exist any more, so the job may have closed. If you have the description, paste it below.", "gone");
+const refused = (status: number) => status === 429
+  ? new LinkError("That site says it’s had too many requests. Try again in a few minutes, or paste the job description below.", "busy")
+  : new LinkError(`That site won’t let Jobtrack read the page. ${PASTE}`, "refused");
+
+/** The job as its careers system publishes it, or null when that doesn't settle anything. */
+async function readFeed(feed: Feed, open: Open): Promise<string | null> {
+  const { status, html } = await visit(feed.url, open);
+  let body: unknown = null;
+  try {
+    body = JSON.parse(html);
+  } catch {} // Not data, so only the status counts.
+  const job = feed.read(status, body);
+  if (job === "gone") throw gone();
+  if (!job && [401, 403, 429].includes(status)) throw refused(status);
+  const description = job ? job.html.map(bodyText).join("\n\n") : "";
+  if (!job || description.length < SHORTEST_DESCRIPTION) return null;
+  return withDetails([["Job", toText(job.title)], ["Location", job.places.map(toText).join("; ")], ["Contract", toText(job.contract)], ["Listed until", job.until]], description).slice(0, LONGEST_POSTING);
+}
+
+/** Opens a link and returns the job description on it. No AI is involved. */
+export async function readLink(link: string, open: Open = openPublic): Promise<string> {
+  const feed = feedOf(link);
+  const published = feed && (await readFeed(feed, open));
+  if (published) return published;
+
+  const page = await visit(link, open);
   // Greenhouse sends a closed job to the company's job list, with this on the end.
   if (page.status === 404 || page.status === 410 || new URL(page.url).searchParams.get("error") === "true") throw gone();
-  if (page.status === 429) throw new LinkError("That site says it’s had too many requests. Try again in a few minutes, or paste the job description below.", "busy");
-  if (page.status !== 200) throw new LinkError(`That site won’t let Jobtrack read the page. ${paste}`, "refused");
+  if (page.status !== 200) throw refused(page.status);
   const posting = page.html && findPosting(page.html);
-  if (!posting && saysClosed(toText(page.html).slice(0, LONGEST_POSTING))) throw gone();
-  if (!posting) throw new LinkError(`Jobtrack couldn’t find one job description on that page. ${paste}`, "unreadable");
-  return posting;
+  if (posting) return posting;
+  if (saysClosed(toText(page.html).slice(0, LONGEST_POSTING))) throw gone();
+
+  // A short link, or a company's own page, can still lead to where the job is published.
+  const lookup = greenhouseLookup(link);
+  const next = feedOf(page.url) ?? (lookup && feedOf((await visit(lookup, open)).url));
+  const found = next && next.url !== feed?.url && (await readFeed(next, open));
+  if (found) return found;
+  throw new LinkError(`Jobtrack couldn’t find one job description on that page. ${PASTE}`, "unreadable");
 }
