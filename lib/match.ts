@@ -150,6 +150,8 @@ export type Judged = {
   pay: Pay | null;
   /** Sponsorship doesn't matter abroad, without a visa, or when the job ends before the visa does. */
   sponsorship: Sponsorship & { matters: boolean };
+  /** Whether it is one of the companies he picked, or null when he hasn't picked any. */
+  favourite: boolean | null;
   warnings: Warning[];
   hidden: { say: string; quote: string } | null;
   /** Goes after every other job, whatever its rating. */
@@ -164,7 +166,7 @@ const OLD_DAYS = 180;
 const TOO_OLD_DAYS = 365;
 
 /** `visaEnds` is empty when he needs no visa, and `graduated` is 0 when it isn't known. */
-export type About = { visaEnds: string; graduated: number; today: string; rules: CompanyRule[] };
+export type About = { visaEnds: string; graduated: number; today: string; rules: CompanyRule[]; favourite?: boolean | null };
 
 export function judge(job: Pick<FoundJob, "title" | "places" | "type" | "pay" | "posted" | "posting">, wants: Wants, about: About): Judged | Dropped {
   const { title, posting: text } = job;
@@ -209,7 +211,7 @@ export function judge(job: Pick<FoundJob, "title" | "places" | "type" | "pay" | 
   if (matters && !timed && pay?.high && pay.high < role.sponsorPay) warnings.push({ say: "The pay may be too low to sponsor." });
   for (const { say, link } of about.rules) warnings.push({ say, link });
 
-  return { role, place, kind, pay, sponsorship: { ...said, matters }, warnings, hidden, lower: old || !!wrongYear, abroad: needsVisa && place.uk === false && (noVisaNeeded([place.name], wants.settled) ? "settled" : "visa") };
+  return { role, place, kind, pay, sponsorship: { ...said, matters }, favourite: about.favourite ?? null, warnings, hidden, lower: old || !!wrongYear || uae?.level === "unclear", abroad: needsVisa && place.uk === false && (noVisaNeeded([place.name], wants.settled) ? "settled" : "visa") };
 }
 
 /** The year he finished his latest education, or 0 when his profile doesn't say. */

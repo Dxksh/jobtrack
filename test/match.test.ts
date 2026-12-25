@@ -211,3 +211,7 @@ test("a job listed for months says so, but a scheme gets longer", () => {
   assert.equal(said("Graduate Software Engineer", long, "Build software."), "");
   assert.match(said("Graduate Software Engineer", addMonths(ABOUT.today, -8), ""), /may have closed/);
 });
+
+test("a job that prefers UAE Nationals goes after the others", () => {
+  assert.equal(kept({ title: "Graduate Software Engineer (UAE Nationals Preferred)" }).lower, true);
+});

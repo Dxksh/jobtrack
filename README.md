@@ -23,7 +23,7 @@
 
 ## ✨ Features
 
-- **🔎 Finds jobs** — say which roles, places and pay you want, and it looks once a day, the first time you open the app. Jobs are rated against what you asked for. Any it hides are listed with the sentence that ruled them out.
+- **🔎 Finds jobs** — say which roles, places and pay you want, and it looks once a day, the first time you open the app. Jobs are rated against what you asked for. Graduate schemes at companies you pick come first. Any it hides are listed with the sentence that ruled them out.
 - **🔍 Fit check first** — compares the posting with your profile and points out catches, such as a job title that doesn't match the duties.
 - **🛂 Visa check** — for people on a UK visa. Shows what the posting says about sponsorship, whether a contract ends before your visa does, and whether the company is on the government's sponsor register. You can set it aside for any job.
 - **💬 Asks what you forgot** — if the job wants something your profile lacks, it asks. Your answer is saved for every future CV.
@@ -36,7 +36,7 @@
 - **📋 Saved answers** — keep answers to questions that keep coming up. Paste several at once, copy them while you apply, and get a warning if one names a different company.
 - **✅ To-do list** — each job shows its next step, with assessment deadlines and a nudge after two weeks without a reply.
 - **📊 Applications table** — see how far each job has got and its next date. Filter by stage or CV, search, and sort by any column.
-- **🔒 Local and private** — your data stays in a database on your Mac. Job postings and profile facts are sent to Claude. Your contact details and visa date aren't. The sponsor register is downloaded from GOV.UK, and job links are opened directly from your Mac. Find jobs sends search words made from your roles and places to the free [career-ops](https://github.com/career-ops-hq/career-ops) online search, never your name or profile. You can switch that off.
+- **🔒 Local and private** — your data stays in a database on your Mac. Job postings and profile facts are sent to Claude. Your contact details and visa date aren't. The sponsor register is downloaded from GOV.UK, and job links are opened directly from your Mac. Find jobs sends search words made from your roles and places, and the names of companies you pick, to the free [career-ops](https://github.com/career-ops-hq/career-ops) online search, never your name or profile. You can switch that off.
 
 It never submits an application for you.
 
@@ -135,6 +135,8 @@ lib/
   sponsors.ts         reads the sponsor register and matches company names
   register.ts         downloads the register and keeps a copy
   find.ts             the daily check for jobs, and what Find jobs shows
+  boards.ts           reads a job from the careers system it was posted on
+  companies.ts        the companies you would most like to work for
   online.ts           asks the career-ops online search
   searches.ts         turns what you want into searches
   match.ts            decides which found jobs fit, and why one is hidden

@@ -2,7 +2,7 @@ import type { Judged } from "./match.ts";
 
 /** Rates found jobs in code, so the same facts always give the same number. */
 
-const WEIGHT = { Sponsorship: 30, Kind: 25, Role: 20, Place: 15, Pay: 10 };
+const WEIGHT = { Sponsorship: 30, Kind: 25, Company: 20, Role: 20, Place: 15, Pay: 10 };
 export type Part = { name: keyof typeof WEIGHT; weight: number; grade: number };
 export type Preferences = {
   /** 0 to 100, or null when nothing about the job is known. */
@@ -18,6 +18,8 @@ const REGISTER_GRADE = { listed: 0.7, unsure: 0.5, missing: 0.3 };
 const SAID_GRADE = { offers: 1, refuses: 0.1 };
 /** A job abroad can't keep him in the UK, so it mustn't beat the same job here. Where he can already work, it counts the same as a UK company on the register, so the order of his places decides. */
 const ABROAD_GRADE = { visa: 0.5, settled: REGISTER_GRADE.listed };
+/** Graduate schemes at the companies he picked come first. */
+const COMPANY_GRADE = { scheme: 1, other: 0.8, notPicked: 0.3 };
 const PAY_GRADE = { canSponsor: 1, enough: 0.6, low: 0.2 };
 
 /** How well a job fits what he asked for. */
@@ -32,6 +34,7 @@ export function preferences(job: Judged, register: OnRegister, minPay: number): 
   if (matters) add("Sponsorship", says === "offers" || says === "refuses" ? SAID_GRADE[says] : register && REGISTER_GRADE[register], "sponsor register");
   else if (job.abroad) add("Sponsorship", ABROAD_GRADE[job.abroad], "");
   add("Kind", job.kind?.grade, "kind of job");
+  if (job.favourite !== null) add("Company", !job.favourite ? COMPANY_GRADE.notPicked : job.kind?.name === "scheme" ? COMPANY_GRADE.scheme : COMPANY_GRADE.other, "");
   add("Role", job.role.grade, "role");
   add("Place", job.place.grade, "place");
   const low = job.pay?.low;

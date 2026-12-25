@@ -12,6 +12,7 @@ process.env.JOBTRACK_DATA = folder;
 process.env.JOBTRACK_DEMO = "1";
 writeFileSync(path.join(folder, "sponsors.json"), JSON.stringify({ date: today(), sponsors: [{ name: "Ashlar Rail Ltd", town: "Leeds" }, { name: "Tidewell Water Holdings", town: "Hull" }] }));
 const db = await import("../lib/db.ts");
+const { asLines, followCompanies, isCompany } = await import("../lib/companies.ts");
 const { visaCheck } = await import("../lib/overview.ts");
 const { addToApplications, findings, isDue, openPostings, runCheck, undoAdd } = await import("../lib/find.ts");
 after(() => rmSync(folder, { recursive: true, force: true }));
@@ -40,6 +41,7 @@ const titles = (list: { title: string }[]) => list.map((j) => j.title).sort();
 beforeEach(() => {
   for (const j of db.foundJobs()) db.deleteFound(j.id);
   for (const j of db.jobs()) db.deleteJob(j.id);
+  followCompanies([]);
   const last = db.lastCheck();
   if (last) db.updateCheck(last.id, { busy: [] });
   db.saveWants({ roles: ["Software engineer", "Data analyst"], places: ["Leeds", "Rest of the UK"], kinds: ["scheme", "permanent"], minPay: 30_000 });
@@ -84,8 +86,8 @@ test("a job already in Applications is left out, and a similar one says so", asy
   db.updateJob(id, { title: "Graduate Software Engineer", company: "Ashlar Rail Ltd" });
   await check([listed("Graduate Software Engineer", "Ashlar Rail"), listed("Graduate Software Engineer 2027", "Ashlar Rail")]);
   const f = findings()!;
-  assert.deepEqual(titles(f.worth), ["Graduate Software Engineer 2027"]);
-  assert.match(f.worth[0].note, /may already have this one/);
+  assert.deepEqual(titles(f.worth), []);
+  assert.match(f.rest[0].note, /may already have this one/);
 });
 
 test("a hidden job shows its sentence, and comes back when he asks", async () => {
@@ -255,4 +257,39 @@ test("a job that closes and is listed again says so, and uses the new link", asy
   await check([{ ...again, ref: "newer" }]);
   assert.equal(findings()!.worth[0].url, again.url);
   assert.match(findings()!.worth[0].warnings[0].say, /closed and was listed again/);
+});
+
+test("a company is known by its names, but not by another company’s", () => {
+  const acme = { name: "Ashlar Rail", also: ["AshlarRail"] };
+  for (const name of ["Ashlar Rail", "Ashlar Rail Group plc", "Ashlar Rail Asset Management", "AshlarRail"]) assert.ok(isCompany(acme, name), name);
+  for (const name of ["Ashlar", "Rail Ashlar", ""]) assert.ok(!isCompany(acme, name), name);
+  assert.ok(isCompany({ name: "Tidewell" }, "Tidewell Holdings (UK) Ltd"));
+  assert.ok(!isCompany({ name: "Tidewell" }, "Tidewell Water"));
+});
+
+test("the company list is saved as typed, and keeps what is known about one taken off", () => {
+  followCompanies(["Ashlar Rail, AshlarRail", "Tidewell", "tidewell"]);
+  assert.equal(asLines(db.companies()), "Ashlar Rail, AshlarRail\nTidewell");
+  const { id } = db.companies().find((c) => c.name === "Tidewell")!;
+  db.updateCompany(id, { rules: [{ say: "Ask first.", link: "", checked: "" }] });
+  followCompanies(["Ashlar Rail"]);
+  assert.equal(asLines(db.companies()), "Ashlar Rail");
+  followCompanies(["Ashlar Rail", "Tidewell"]);
+  assert.equal(db.companies().find((c) => c.id === id)!.rules.length, 1);
+});
+
+test("schemes at companies he picked come first, with what is known about the company", async () => {
+  followCompanies(["Tidewell"]);
+  db.updateCompany(db.companies().find((c) => c.name === "Tidewell")!.id, { on: true, rules: [{ say: "Ask first.", link: "https://example.com", checked: "" }] });
+  await check([listed("Graduate Software Engineer", "Ashlar Rail"), listed("Graduate Data Analyst", "Tidewell Ltd", { places: ["Hull, UK"] })]);
+  const [first, second] = findings()!.worth;
+  assert.deepEqual([first.company, first.favourite, first.warnings.map((w) => w.say), second.favourite], ["Tidewell Ltd", true, ["Ask first."], false]);
+});
+
+test("only a few jobs that couldn’t be confirmed take a place at the top", async () => {
+  followCompanies(["Tidewell"]);
+  const kinds = ["Payments", "Mapping", "Billing", "Search", "Mobile", "Cloud"].map((w) => listed(`Graduate ${w} Software Engineer`, "Tidewell"));
+  const open = Array.from({ length: 10 }, (_, i) => listed(`Graduate Software Engineer ${"ABCDEFGHIJ"[i]}`, `Firm ${i}`));
+  await check([...kinds, ...open], Object.fromEntries(kinds.map((j) => [j.title, new LinkError("no", "unreadable")])));
+  assert.deepEqual([findings()!.worth.filter((j) => j.favourite).length, findings()!.worth.length], [4, 10]);
 });

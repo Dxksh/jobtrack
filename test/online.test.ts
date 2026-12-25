@@ -76,3 +76,13 @@ test("only a job the service says is gone counts as closed", async () => {
   assert.deepEqual(await noLongerListed([], s.options), new Set());
   assert.equal(s.sent.length, 1);
 });
+
+test("companies he picked are asked for by name, ten at a time, leaving half the searches for everything else", () => {
+  const names = Array.from({ length: 95 }, (_, i) => `Firm ${i}`);
+  const all = searchesFor(WANTS, names);
+  const named = all.filter((s) => s.employers);
+  assert.deepEqual(new Set(named.filter((s) => s.query === "graduate*").flatMap((s) => s.employers)), new Set(names));
+  assert.ok(named.every((s) => s.employers!.length <= 10));
+  assert.ok(named.length <= MOST_REQUESTS / 2 && all.length <= MOST_REQUESTS);
+  assert.ok(all.some((s) => !s.employers));
+});

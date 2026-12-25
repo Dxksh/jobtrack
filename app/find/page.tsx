@@ -51,7 +51,7 @@ function Checking({ check }: { check: Check }) {
 export default function FindJobs() {
   const f = findings();
   const title = <div className="title"><h1>Find jobs</h1><p>{fullDay(today())}</p></div>;
-  if (!f) return <>{title}<WantsForm wants={null} first /></>;
+  if (!f) return <>{title}<WantsForm wants={null} companies="" first /></>;
 
   const { wants, check, running, worth, problems } = f;
   const anyNew = worth.some((j) => j.when === "new today");

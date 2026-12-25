@@ -39,7 +39,7 @@ function FoundCard({ job, add, dismiss, close, pending }: { job: Card } & Act) {
   return (
     <article className="found">
       <div>
-        <div><h3>{job.title}</h3><p className="sub">{[job.company, job.when].filter(Boolean).join(", ")}</p></div>
+        <div><h3>{job.title}</h3><p className="sub">{[job.company, job.favourite && "on your company list", job.when].filter(Boolean).join(", ")}</p></div>
         <dl>
           <div><dt>Place</dt><dd>{job.place}</dd></div>
           <div><dt>Kind</dt><dd>{job.kind}</dd></div>
@@ -74,7 +74,7 @@ function FoundRow({ job, add, dismiss, close, pending }: { job: Card } & Act) {
     <li>
       <div>
         <Outside href={job.url}>{job.title}</Outside>
-        <small>{[job.company, job.place, job.closes ? `closes ${shortDay(job.closes)}` : "no closing date"].filter(Boolean).join(", ")}</small>
+        <small>{[job.company, job.favourite && "on your company list", job.place, job.closes ? `closes ${shortDay(job.closes)}` : "no closing date"].filter(Boolean).join(", ")}</small>
         {job.warnings.length > 0 && <small className="bad">Check first: {job.warnings.map((w) => w.say).join(" ")}</small>}
         {job.note && <small>{job.note}</small>}
       </div>

@@ -6,7 +6,7 @@ import { JOB_KINDS, KIND_LABELS, type JobKind, type Wants } from "@/lib/types";
 import { Submit } from "./bits";
 
 /** With `first`, this is the first use of Find jobs, and saving starts a check. */
-export function WantsForm({ wants, first = false }: { wants: Wants | null; first?: boolean }) {
+export function WantsForm({ wants, companies, first = false }: { wants: Wants | null; companies: string; first?: boolean }) {
   const [kinds, setKinds] = useState<JobKind[]>(wants?.kinds ?? ["scheme", "permanent", "contract"]);
   return (
     <form action={saveWants} className={first ? "card wants narrow" : "card wants"} id="looking">
@@ -17,6 +17,10 @@ export function WantsForm({ wants, first = false }: { wants: Wants | null; first
       <label>Roles, one on each line<textarea name="roles" rows={Math.min(12, Math.max(3, wants?.roles.length ?? 0))} required defaultValue={wants?.roles.join("\n")} placeholder={"Software engineer\nData analyst"} /></label>
       <label>Places, favourite first<textarea name="places" rows={Math.min(10, Math.max(4, wants?.places.length ?? 0))} required defaultValue={wants?.places.join("\n")} placeholder={"Leeds\nRest of the UK\nRemote in the UK"} /></label>
       <label>Places abroad where you don’t need a visa<textarea name="settled" rows={Math.max(2, wants?.settled?.length ?? 0)} defaultValue={wants?.settled?.join("\n")} placeholder="Toronto" /></label>
+      <div>
+        <label>Companies you’d most like, one on each line<textarea name="companies" rows={8} defaultValue={companies} placeholder={"Acme\nBright Bank, BrightBank"} /></label>
+        <p className="sub">Their graduate schemes are searched for by name and rated higher. If a company goes by other names, add them after a comma.</p>
+      </div>
       <fieldset>
         <legend>Kinds of job</legend>
         {JOB_KINDS.map((k) => (
@@ -28,7 +32,7 @@ export function WantsForm({ wants, first = false }: { wants: Wants | null; first
       <label className="pay">Lowest pay, a year<input name="minPay" inputMode="numeric" defaultValue={wants ? `£${wants.minPay.toLocaleString("en-GB")}` : ""} placeholder="£30,000" /></label>
       <div>
         <label className="tick"><input type="checkbox" name="online" defaultChecked={wants?.online !== false} />Use the career-ops online search</label>
-        <p className="sub">A free job search by another project. It’s sent search words made from your roles and places, never your name, CV or profile.</p>
+        <p className="sub">A free job search by another project. It’s sent the companies above and search words made from your roles and places, never your name, CV or profile.</p>
       </div>
       <Submit className={first ? "primary" : "plain"}>{first ? "Save and check for jobs" : "Save"}</Submit>
     </form>

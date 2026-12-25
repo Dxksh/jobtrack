@@ -1,5 +1,6 @@
 import { now, shortDay, today, daysBetween } from "./dates.ts";
 import * as db from "./db.ts";
+import { isCompany, namesOf } from "./companies.ts";
 import { graduationYear, judge, type About, type Judged, type Warning } from "./match.ts";
 import { noLongerListed, searchOnline, type Listed } from "./online.ts";
 import { countryOf, placeOf } from "./places.ts";
@@ -53,11 +54,12 @@ function similar(a: string, b: string): boolean {
 const sameCompany = (a: string, b: string) => !!a && nameKey(a) === nameKey(b);
 
 function about(company: string): About {
-  const rules = db.companies().find((c) => sameCompany(c.name, company))?.rules ?? [];
-  return { visaEnds: db.visa()?.ends ?? "", graduated: graduationYear(db.entries()), today: today(), rules };
+  const companies = db.companies();
+  const known = companies.find((c) => isCompany(c, company));
+  return { visaEnds: db.visa()?.ends ?? "", graduated: graduationYear(db.entries()), today: today(), rules: known?.rules ?? [], favourite: companies.some((c) => c.on) ? !!known?.on : null };
 }
 function onRegister(company: string): OnRegister {
-  if (db.companies().some((c) => c.sponsor && sameCompany(c.name, company))) return "listed";
+  if (db.companies().some((c) => c.sponsor && isCompany(c, company))) return "listed";
   const list = register();
   if (!list) return null;
   const { match, close } = findSponsor(company, list.sponsors);
@@ -83,7 +85,7 @@ export type Sources = {
   wait: () => Promise<void>;
 };
 const REAL: Sources = {
-  search: (wants, onProgress) => (wants.online === false ? Promise.resolve({ jobs: [], error: "" }) : searchOnline(searchesFor(wants), { onProgress })),
+  search: (wants, onProgress) => (wants.online === false ? Promise.resolve({ jobs: [], error: "" }) : searchOnline(searchesFor(wants, db.companies().filter((c) => c.on).flatMap(namesOf)), { onProgress })),
   gone: noLongerListed, register: refreshRegister, read: readLink,
   wait: () => new Promise((done) => setTimeout(done, SAME_SITE_GAP_MS)),
 };
@@ -245,7 +247,7 @@ function tidy() {
 // Showing
 
 export type Card = {
-  id: string; title: string; company: string; url: string; when: string; place: string; kind: string; pay: string;
+  id: string; title: string; company: string; favourite: boolean; url: string; when: string; place: string; kind: string; pay: string;
   /** YYYY-MM-DD or empty. */
   closes: string;
   sponsor: string; note: string; warnings: Warning[]; score: number | null; missing: string[];
@@ -254,6 +256,8 @@ export type HiddenJob = { id: string; title: string; company: string; place: str
 
 const MOST_SHOWN = 10;
 const WORTH_A_LOOK = 60;
+/** Jobs at his companies that nobody could confirm are open. A few are worth checking himself, but not a whole list of them. */
+const MOST_UNCONFIRMED = 4;
 
 const pounds = (n: number) => `£${n.toLocaleString("en-GB")}`;
 const payText = (pay: Pay | null) => (!pay ? "Not stated" : pay.low === null || pay.high === null ? pay.said : pay.low === pay.high ? pounds(pay.low) : `${pounds(pay.low)} to ${pounds(pay.high)}`);
@@ -279,16 +283,17 @@ function relistings(job: FoundJob, all: FoundJob[]): Warning[] {
   ].filter((say) => !!say).map((say) => ({ say: String(say) }));
 }
 
+const hasTwin = (job: FoundJob, applied: Job[]) => applied.some((a) => sameCompany(a.company, job.company) && similar(a.title, job.title));
+
 function card(r: Rated, applied: Job[], all: FoundJob[]): Card {
   const { job, judged } = r;
-  const twin = applied.some((a) => sameCompany(a.company, job.company) && similar(a.title, job.title));
   const note = [
     !job.posting && (job.unopened ? "Couldn’t open the posting, so check it’s still open." : "The posting hasn’t been opened yet, so it may have closed."),
-    twin && "You may already have this one in Applications.",
+    hasTwin(job, applied) && "You may already have this one in Applications.",
   ].filter(Boolean).join(" ");
   const warnings = [...(judged.hidden ? [{ say: `${judged.hidden.say}.`, quote: judged.hidden.quote }] : []), ...judged.warnings, ...relistings(job, all)];
   return {
-    id: job.id, title: job.title, company: job.company, url: job.url, when: job.firstSeen === today() ? "new today" : `found ${shortDay(job.firstSeen)}${job.openOn === today() ? ", still open today" : ""}`,
+    id: job.id, title: job.title, company: job.company, favourite: !!judged.favourite, url: job.url, when: job.firstSeen === today() ? "new today" : `found ${shortDay(job.firstSeen)}${job.openOn === today() ? ", still open today" : ""}`,
     place: judged.place.name || "Not stated", kind: judged.kind?.label ?? "Not stated", pay: payText(judged.pay), closes: job.closes,
     sponsor: sponsorText(r), note, warnings, score: r.score, missing: r.missing,
   };
@@ -305,7 +310,10 @@ export function findings() {
   const hidden = rated.filter((r) => r.judged.hidden && !r.job.shown);
   const seen = rated.filter((r) => !r.judged.hidden || r.job.shown);
   // Jobs known to be open come first, so he isn't sent to ones that have closed.
-  const worth = seen.filter((r) => !r.lower && (r.score ?? 0) >= WORTH_A_LOOK).sort((a, b) => Number(isStillOpen(b.job)) - Number(isStillOpen(a.job))).slice(0, MOST_SHOWN);
+  const good = seen.filter((r) => !r.lower && (r.score ?? 0) >= WORTH_A_LOOK && !hasTwin(r.job, applied));
+  const unconfirmed = good.filter((r) => !isStillOpen(r.job));
+  const checkHimself = unconfirmed.filter((r) => r.judged.favourite).slice(0, MOST_UNCONFIRMED);
+  const worth = [...checkHimself, ...good.filter((r) => isStillOpen(r.job)), ...unconfirmed.filter((r) => !r.judged.favourite)].slice(0, MOST_SHOWN);
   const top = new Set(seen.filter((r) => worth.includes(r)));
   const check = db.lastCheck();
   return {

@@ -5,7 +5,7 @@ import { byBest, label, preferences } from "../lib/rate.ts";
 
 const best: Judged = {
   role: { name: "software", grade: 1, sponsorPay: 38_290 }, place: { name: "London", grade: 1, uk: true }, kind: { name: "scheme", label: "Graduate scheme", grade: 1, months: 0 },
-  pay: { said: "£40,000", low: 40_000, high: 40_000 }, sponsorship: { says: "offers", quote: "We sponsor", matters: true }, warnings: [], hidden: null, lower: false, abroad: false,
+  pay: { said: "£40,000", low: 40_000, high: 40_000 }, sponsorship: { says: "offers", quote: "We sponsor", matters: true }, favourite: null, warnings: [], hidden: null, lower: false, abroad: false,
 };
 const rate = (change: Partial<Judged> = {}, register: Parameters<typeof preferences>[1] = "listed") => preferences({ ...best, ...change }, register, 30_000);
 const says = (s: Judged["sponsorship"]["says"], matters = true) => ({ sponsorship: { says: s, quote: "", matters } });
@@ -69,4 +69,12 @@ test("jobs with a graduation year that leaves him out come last", () => {
   assert.deepEqual(list.sort(byBest).map((j) => j.score), [80, 60, 95]);
   const sure = [{ score: 90, lower: false, missing: ["role", "pay"] }, { score: 90, lower: false, missing: [] }];
   assert.equal(sure.sort(byBest)[0].missing.length, 0, "a tie goes to the job we know more about");
+});
+
+test("a scheme at a company he picked beats the same job elsewhere", () => {
+  const permanent = { name: "permanent", label: "Permanent", grade: 0.9, months: 0 } as const;
+  const [scheme, other, notPicked] = [rate({ favourite: true }), rate({ favourite: true, kind: permanent }), rate({ favourite: false })].map((r) => r.score!);
+  assert.ok(scheme > other && other > notPicked);
+  assert.equal(scheme, 100);
+  assert.ok(rate({ ...says("silent"), favourite: true, place: { name: "Hull", grade: 0.7, uk: true } }).score! > rate({ ...says("silent"), favourite: false }).score!);
 });

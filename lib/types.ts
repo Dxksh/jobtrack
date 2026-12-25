@@ -177,6 +177,8 @@ export type CompanyRule = { say: string; link: string; checked: string };
 export type Company = {
   id: string;
   name: string;
+  /** Other names it goes by. */
+  also?: string[];
   /** The register entry confirmed for this company. */
   sponsor: { name: string; town: string } | null;
   /** The careers system it uses, and its address there. Empty until known. */

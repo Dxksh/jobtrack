@@ -27,7 +27,15 @@ const ABROAD = ["graduate", "junior", "analyst"];
 const takeTurns = (groups: string[][]) =>
   Array.from({ length: Math.max(0, ...groups.map((g) => g.length)) }, (_, i) => groups.flatMap((g) => g[i] ?? [])).flat();
 
-export function searchesFor(wants: Wants, year = new Date().getFullYear()): Search[] {
+const NAMES_A_SEARCH = 10;
+const JOBS_A_COMPANY = 5;
+/** Asks for schemes at the companies he picked by name, ten at a time. */
+function atCompanies(names: string[]): Search[] {
+  const tens = Array.from({ length: Math.ceil(names.length / NAMES_A_SEARCH) }, (_, i) => names.slice(i * NAMES_A_SEARCH, (i + 1) * NAMES_A_SEARCH));
+  return ["graduate*", "program*"].flatMap((query) => tens.map((employers) => ({ query, employers, candidate_country: "GB", per_employer: JOBS_A_COMPANY }))).slice(0, MOST_REQUESTS / 2);
+}
+
+export function searchesFor(wants: Wants, companies: string[] = [], year = new Date().getFullYear()): Search[] {
   const remote = (p: string) => /\bremote\b/i.test(p);
   const uk = wants.places.some((p) => countryOf(p) === "uk" || /\b(rest|other|elsewhere)\b/i.test(p));
   const abroad = wants.places.filter((p) => !remote(p) && countryOf(p) === "abroad");
@@ -38,6 +46,7 @@ export function searchesFor(wants: Wants, year = new Date().getFullYear()): Sear
   const cities = abroad.flatMap((city) => ABROAD.map((q) => ({ query: `${q} ${city}` })));
   const anywhere = wants.places.some((p) => remote(p) && countryOf(p) !== "uk") ? [{ query: "junior software remote" }, { query: "graduate remote" }] : [];
   const home = uk ? [...new Set([...takeTurns(kinds), ...own, ...takeTurns(roles)])].map((query) => ({ query, candidate_country: "GB" })) : [];
+  const named = uk ? atCompanies(companies) : [];
   const extra = [...cities, ...anywhere].slice(0, uk ? MOST_REQUESTS / 4 : MOST_REQUESTS);
-  return [...home.slice(0, MOST_REQUESTS - extra.length), ...extra];
+  return [...named, ...home.slice(0, MOST_REQUESTS - named.length - extra.length), ...extra];
 }

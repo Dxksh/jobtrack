@@ -1,11 +1,11 @@
 /**
  * The career-ops online job search: a free public catalogue of job postings, at https://github.com/career-ops-hq/career-ops.
- * It is sent search words, a country and nothing else. It gives a title, employer, place and link, but no description.
+ * It is sent search words, a country, the names of companies he picked and nothing else. It gives a title, employer, place and link, but no description.
  */
 
 import { countryOf } from "./places.ts";
 
-export type Search = { query: string; candidate_country?: string };
+export type Search = { query: string; candidate_country?: string; employers?: string[]; per_employer?: number };
 /** A job as a source lists it. `ref` is the source's own name for it. */
 export type Listed = { title: string; company: string; places: string[]; url: string; ref: string; type: string; pay: string; posted: string };
 

@@ -6,6 +6,7 @@ import { today } from "@/lib/dates";
 import * as db from "@/lib/db";
 import { makeDocument, type Document } from "@/lib/documents";
 import type { Draft } from "@/lib/answers";
+import { followCompanies } from "@/lib/companies";
 import { addToApplications, isDue, startCheck, undoAdd } from "@/lib/find";
 import { asLink } from "@/lib/posting";
 import { refreshRegister, register } from "@/lib/register";
@@ -165,6 +166,7 @@ export async function saveWants(form: FormData) {
   if (!roles.length || !places.length || !kinds.length) return;
   const first = !db.wants();
   db.saveWants({ roles, places, settled: lines(form, "settled"), kinds, minPay: Number(field(form, "minPay").replace(/[^\d]/g, "")) || 0, online: form.has("online") });
+  followCompanies(lines(form, "companies"));
   if (first) startCheck();
   refresh();
 }
