@@ -36,7 +36,11 @@ create table if not exists found (id text primary key, position integer not null
 create table if not exists checks (id text primary key, position integer not null, run text not null);
 `;
 
+/** Tests delete everything, so they must never open his own data. Node sets the first when it runs a folder of tests, and the second covers one run by itself. */
+const isTest = !!process.env.NODE_TEST_CONTEXT || /\.test\.ts$/.test(process.argv[1] ?? "");
+
 function open(): DatabaseSync {
+  if (isTest && dataDir === path.resolve("data")) throw new Error("A test tried to open the real data folder. Set JOBTRACK_DATA before importing anything that reads it.");
   mkdirSync(dataDir, { recursive: true, mode: 0o700 });
   const file = path.join(dataDir, "jobtrack.db");
   const db = new DatabaseSync(file);
