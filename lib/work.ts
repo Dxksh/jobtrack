@@ -8,6 +8,7 @@ import {
   applyCuts, buildParagraphs, fitRequest, letterRequest, prepRequest, replyRequest, shortenReplyRequest, shortenRequest, suggestRequest,
   type FitReply, type LetterReply, type PrepNotes, type PrepReply, type ReplyReply, type ShortenReply, type SuggestReply,
 } from "./prompts.ts";
+import { cleanWants } from "./reading.ts";
 import { refreshRegister } from "./register.ts";
 import { lengthOf, overBy } from "./replies.ts";
 import { matchRequest, roomTakers, toChanges, wordsRequest, type MatchReply, type WordsReply } from "./tailor.ts";
@@ -44,7 +45,7 @@ export function checkFit(jobId: string) {
     db.updateJob(jobId, {
       title: r.title || "Untitled job", company: r.company, location: r.location,
       closes: /^\d{4}-\d\d-\d\d$/.test(r.closes) ? r.closes : "",
-      fit: { verdict: r.verdict, catch: r.catch, wants: r.wants, templateId: r.template, visa: r.visa },
+      fit: { verdict: r.verdict, catch: r.catch, wants: cleanWants(r.wants, posting), templateId: r.template, visa: r.visa },
     });
     db.replaceQuestions(jobId, r.questions.map((q) => ({ text: q.question, hint: q.hint, entryId: q.entry })));
   });

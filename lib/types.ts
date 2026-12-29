@@ -145,10 +145,22 @@ export type VisaSignal = {
 export type VisaChoice = { setAside: boolean; sponsor: { name: string; town: string } | null; noneOfThese: boolean };
 
 export type Match = "yes" | "partly" | "unconfirmed" | "no";
+/** How much a posting says a requirement matters. "essential" is only used when its own words say so. */
+export type Weight = "essential" | "important" | "nice";
+/** One thing an employer asks for. `weight` is missing on jobs checked before ratings existed. */
+export type Want = { need: string; match: Match; why: string; weight?: Weight };
+/** What Claude made of a found job. `experience` is the posting's words when it wants much more experience than he has. */
+export type Reading = {
+  say: string;
+  wants: Want[];
+  experience: string;
+  /** Which version of his profile it was compared with. */
+  profile: string;
+};
 export type Fit = {
   verdict: string;
   catch: string;
-  wants: { need: string; match: Match; why: string }[];
+  wants: Want[];
   templateId: string;
   /** Missing on jobs checked before the visa check existed. */
   visa?: VisaSignal;
@@ -182,6 +194,86 @@ export type Job = {
   error: string;
   createdAt: string;
   updatedAt: string;
+};
+
+/** Find jobs. Roles and places are as he typed them, and places are in order of preference. */
+export const JOB_KINDS = ["scheme", "permanent", "contract", "internship"] as const;
+export type JobKind = (typeof JOB_KINDS)[number];
+export const KIND_LABELS: Record<JobKind, string> = { scheme: "Graduate schemes", permanent: "Permanent jobs", contract: "Fixed-term contracts", internship: "Internships" };
+export type Wants = { roles: string[]; places: string[]; kinds: JobKind[]; minPay: number;
+  /** Places abroad where he can work without a visa. */
+  settled?: string[];
+  /** False when he has switched off the career-ops online search. */
+  online?: boolean;
+};
+
+/** Something an employer says outside its postings that could affect him, with where and when it was read. */
+export type CompanyRule = { say: string; link: string; checked: string };
+export type Company = {
+  id: string;
+  name: string;
+  /** Other names it goes by. */
+  also?: string[];
+  /** The register entry confirmed for this company. */
+  sponsor: { name: string; town: string } | null;
+  /** Where it lists its jobs, when Jobtrack can read that directly. See lib/listings.ts. */
+  boards?: string[];
+  on: boolean;
+  rules: CompanyRule[];
+};
+/** A job found by a check. */
+export type FoundJob = {
+  id: string;
+  title: string;
+  company: string;
+  places: string[];
+  url: string;
+  /** Every source that listed it. */
+  sources: { name: string; url: string; ref: string }[];
+  /** The kind of contract, in the source's own words. */
+  type: string;
+  /** Pay as the source gave it, or empty. */
+  pay: string;
+  /** Dates are YYYY-MM-DD or empty. */
+  posted: string;
+  closes: string;
+  /** Empty until the posting has been opened. */
+  posting: string;
+  /** Why the posting couldn't be opened, or empty. */
+  unopened: string;
+  status: "open" | "added" | "dismissed" | "closed";
+  /** Set when he chose "Show anyway" on a hidden job. */
+  shown: boolean;
+  /** His application, once added. */
+  jobId: string;
+  firstSeen: string;
+  lastSeen: string;
+  /** The last day its posting was tried, and the last day it was seen to be open. */
+  triedOn?: string;
+  openOn?: string;
+  /** The day it was listed again after closing. */
+  relisted?: string;
+  /** Missing until Claude has read the posting. */
+  reading?: Reading;
+  /** While Claude reads it because he asked, and why that failed. */
+  asked?: boolean;
+  askError?: string;
+};
+/** One run through the sources. */
+export type Check = {
+  id: string;
+  startedAt: string;
+  /** Empty while it is running. */
+  finishedAt: string;
+  step: "search" | "open" | "read";
+  done: number;
+  total: number;
+  /** Everything the sources listed, before any was dropped. */
+  seen: number;
+  companies: number;
+  sources: { name: string; error: string }[];
+  /** Sites that said they’d had too many requests, so they’re left alone for the rest of the day. */
+  busy: string[];
 };
 
 export type Seed = {

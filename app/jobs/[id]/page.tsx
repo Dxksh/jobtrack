@@ -15,6 +15,7 @@ import { AskQuestion, Questions } from "@/components/questions";
 import { prepFlags, replyFlags } from "@/lib/check";
 import { longDay, today } from "@/lib/dates";
 import * as db from "@/lib/db";
+import { ratingOf } from "@/lib/find";
 import { cvFlags, letterState, visaCheck } from "@/lib/overview";
 import { drafted } from "@/lib/prep";
 import { saveFolder } from "@/lib/save";
@@ -76,7 +77,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
       {tab === "fit" && (
         job.busy === "fit" ? <Working title="Reading the posting" detail="Claude is comparing it with your profile. This can take a minute." />
         : job.fit ? <FitStep job={job} fit={job.fit} questions={questions} entries={entries} templates={templates} hasCv={!!cv}
-            visa={visaCheck(job)} visaSetAside={db.visaChoice(job.id).setAside} />
+            visa={visaCheck(job)} visaSetAside={db.visaChoice(job.id).setAside} rating={ratingOf(job)} />
         : job.posting ? <Posting text={job.posting} />
         : <PastePosting id={job.id} url={job.url} />
       )}

@@ -1,6 +1,7 @@
 import { flags, letterFlags } from "./check.ts";
 import { today } from "./dates.ts";
 import * as db from "./db.ts";
+import { noVisaNeeded } from "./places.ts";
 import { register } from "./register.ts";
 import { findSponsor } from "./sponsors.ts";
 import { todos, type JobState } from "./todo.ts";
@@ -23,6 +24,7 @@ export function visaCheck(job: Job): VisaView | null {
     if (signal.sponsorship === "silent" || !appearsIn(signal.quote, job.posting)) return null;
     return { say: "The posting mentions visas or the right to work.", quote: signal.quote, next: "profile" };
   }
+  if (noVisaNeeded([job.location], db.wants()?.settled)) return { say: "You don’t need a visa there." };
   const list = register();
   return visaView({
     signal, visa, posting: job.posting, company: job.company, choice: db.visaChoice(job.id),

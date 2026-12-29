@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { today } from "./dates.ts";
-import type { Answer, Contact, Cv, Entry, Fact, Job, Letter, Prep, Question, Reply, Seed, Template, Visa, VisaChoice } from "./types.ts";
+import type { Answer, Check, Company, Contact, Cv, Entry, Fact, FoundJob, Job, Letter, Prep, Question, Reply, Seed, Template, Visa, VisaChoice, Wants } from "./types.ts";
 
 export const dataDir = path.resolve(/* turbopackIgnore: true */ process.env.JOBTRACK_DATA ?? "data");
 export const newId = () => randomUUID().slice(0, 8);
@@ -31,9 +31,16 @@ create table if not exists replies (id text primary key, position integer not nu
 create table if not exists preps (id text primary key, position integer not null,
   job_id text not null references jobs(id) on delete cascade, prep text not null);
 create table if not exists answers (id text primary key, position integer not null, question text not null, answer text not null);
+create table if not exists companies (id text primary key, position integer not null, company text not null);
+create table if not exists found (id text primary key, position integer not null, job text not null);
+create table if not exists checks (id text primary key, position integer not null, run text not null);
 `;
 
+/** Tests delete everything, so they must never open his own data. Node sets the first when it runs a folder of tests, and the second covers one run by itself. */
+const isTest = !!process.env.NODE_TEST_CONTEXT || /\.test\.ts$/.test(process.argv[1] ?? "");
+
 function open(): DatabaseSync {
+  if (isTest && dataDir === path.resolve("data")) throw new Error("A test tried to open the real data folder. Set JOBTRACK_DATA before importing anything that reads it.");
   mkdirSync(dataDir, { recursive: true, mode: 0o700 });
   const file = path.join(dataDir, "jobtrack.db");
   const db = new DatabaseSync(file);
@@ -51,6 +58,8 @@ function open(): DatabaseSync {
   for (const [table, column] of [["replies", "reply"], ["preps", "prep"]])
     db.prepare(`update ${table} set ${column} = json_set(${column}, '$.writing', json('false'), '$.error', 'The app closed before this finished. Try again.')
       where json_extract(${column}, '$.writing')`).run();
+  db.exec("update found set job = json_set(job, '$.asked', json('false')) where json_extract(job, '$.asked')");
+  db.exec("delete from checks where json_extract(run, '$.finishedAt') = ''");
   return db;
 }
 
@@ -99,6 +108,13 @@ export const visa = (): Visa | null => {
   return r ? json<Visa>(r.value) : null;
 };
 export const saveVisa = (v: Visa) => run("insert or replace into settings values ('visa', ?)", JSON.stringify(v));
+
+/** What he is looking for, or null until he has said. */
+export const wants = (): Wants | null => {
+  const r = get("select value from settings where key = 'wants'");
+  return r ? json<Wants>(r.value) : null;
+};
+export const saveWants = (w: Wants) => run("insert or replace into settings values ('wants', ?)", JSON.stringify(w));
 
 export const entries = (): Entry[] =>
   all("select * from entries order by position").map((r) => ({
@@ -241,3 +257,29 @@ export function addAnswers(list: Omit<Answer, "id">[]): void {
 }
 export const editAnswer = (a: Answer) => run("update answers set question = ?, answer = ? where id = ?", a.question, a.answer, a.id);
 export const deleteAnswer = (id: string) => run("delete from answers where id = ?", id);
+
+// Find jobs. Each row is one record kept as JSON, in the order it was added.
+function records<T extends { id: string }>(table: "companies" | "found" | "checks", column: "company" | "job" | "run") {
+  const read = (r: Row): T => ({ ...json<T>(r[column]), id: String(r.id) });
+  return {
+    all: () => all(`select * from ${table} order by position`).map(read),
+    last: () => {
+      const r = get(`select * from ${table} order by position desc limit 1`);
+      return r ? read(r) : null;
+    },
+    remove: (id: string) => run(`delete from ${table} where id = ?`, id),
+    add: (item: Omit<T, "id">) => {
+      const id = newId();
+      run(`insert into ${table} select ?, coalesce(max(position), 0) + 1, ? from ${table}`, id, JSON.stringify(item));
+      return id;
+    },
+    update: (id: string, change: Partial<Omit<T, "id">>) => {
+      const old = get(`select * from ${table} where id = ?`, id);
+      if (!old) throw new Error(`Nothing in ${table} is called ${id}`);
+      run(`update ${table} set ${column} = ? where id = ?`, JSON.stringify({ ...read(old), ...change, id: undefined }), id);
+    },
+  };
+}
+export const { all: companies, add: addCompany, update: updateCompany } = records<Company>("companies", "company");
+export const { all: foundJobs, add: addFound, update: updateFound, remove: deleteFound } = records<FoundJob>("found", "job");
+export const { last: lastCheck, add: addCheck, update: updateCheck } = records<Check>("checks", "run");

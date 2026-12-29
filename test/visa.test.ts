@@ -27,16 +27,33 @@ test("company names match without legal endings, and never on part of a name", (
   assert.equal(nameKey("The Acme Group (UK) Ltd."), "acme");
   assert.equal(match("ACME"), "Acme UK Limited");
   assert.equal(match("Bright, Sons and Co"), "Bright, Sons & Co Ltd");
-  assert.equal(match("Blue Cafe"), "Harbour Ltd T/A Blue Cafe");
+  assert.equal(match("Harbour"), "Harbour Ltd T/A Blue Cafe");
   assert.equal(match("University of Marlow"), "University of Marlow");
   assert.equal(match("Marlow"), undefined);
   assert.equal(findSponsor("", sponsors).match, null);
+});
+
+test("a trading name is offered, never accepted", () => {
+  const list = [
+    { name: "Corner Solutions Limited T/A Beacon", town: "Hull" }, { name: "Beacon Energy Limited", town: "London" },
+    { name: "Fern Ltd trading as The Beacon", town: "York" },
+  ];
+  assert.equal(findSponsor("Beacon", list).match, null);
+  assert.deepEqual(findSponsor("Beacon", list).close.map((s) => s.town), ["London", "Hull", "York"]);
+  const own = { name: "Beacon UK Ltd", town: "Leeds" };
+  assert.deepEqual(findSponsor("Beacon", [...list, own]), { match: own, close: [] });
 });
 
 test("near names are offered, closest first", () => {
   assert.deepEqual(findSponsor("Acme Investments", sponsors).close.map((s) => s.name), ["Acme UK Limited"]);
   assert.equal(findSponsor("Marlow", sponsors).close.length, 2);
   assert.deepEqual(findSponsor("Nothing Like It", sponsors).close, []);
+});
+
+test("the quick lookup gives the same answers as reading the whole list", () => {
+  const list = [{ name: "Acme Rail Services Ltd", town: "A" }, { name: "Rail Acme", town: "B" }, { name: "Acme", town: "C" }, { name: "Services Acme Rail", town: "D" }];
+  assert.deepEqual(findSponsor("Acme Rail", list).close.map((s) => s.town), ["A", "C", "D"]);
+  assert.equal(findSponsor("acme", list).match?.town, "C");
 });
 
 test("months are added without spilling into the next one", () => {

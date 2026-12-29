@@ -3,6 +3,9 @@ export function today(now = new Date()): string {
   return `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`;
 }
 
+/** The date and time here, as YYYY-MM-DDTHH:MM. */
+export const now = (d = new Date()) => `${today(d)}T${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+
 const at = (d: string) => new Date(d.length === 10 ? `${d}T12:00` : d);
 
 export const day = (d: string) => at(d).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
@@ -23,4 +26,9 @@ export function addMonths(d: string, n: number): string {
   const [y, m, dayOfMonth] = d.split("-").map(Number);
   const last = new Date(y, m + n, 0).getDate();
   return today(new Date(y, m - 1 + n, Math.min(dayOfMonth, last)));
+}
+
+export function addDays(d: string, n: number): string {
+  const [y, m, dayOfMonth] = d.split("-").map(Number);
+  return today(new Date(y, m - 1, dayOfMonth + n));
 }
