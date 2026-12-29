@@ -7,11 +7,12 @@ import { CAREERS_SITE, readListings } from "./listings.ts";
 import { noLongerListed, ONLINE, searchOnline, type Listed } from "./online.ts";
 import { countryOf, placeOf } from "./places.ts";
 import { askPublic, LinkError, readLink } from "./posting.ts";
-import { byBest, preferences, type OnRegister } from "./rate.ts";
+import { byBest, label, preferences, profile, type OnRegister } from "./rate.ts";
+import { profileVersion, readJobs, type ToRead } from "./reading.ts";
 import { refreshRegister, register } from "./register.ts";
 import { searchesFor } from "./searches.ts";
 import { findSponsor, nameKey } from "./sponsors.ts";
-import type { Check, Company, FoundJob, Job, Wants } from "./types.ts";
+import type { Check, Company, FoundJob, Job, Reading, Want, Wants } from "./types.ts";
 import { closesOn, type Pay } from "./wording.ts";
 
 /** Finds jobs once a day, and works out what Find jobs shows. Rules and ratings are applied when the page is read, so a change to what he wants shows at once. */
@@ -31,6 +32,10 @@ const STILL_OPEN_DAYS = 3;
 const MOST_OTHER_LINKS = 2;
 /** A job that comes back sooner than this has only moved. */
 const RELISTED_AFTER_DAYS = 14;
+/** Postings Claude reads in one check. */
+const MOST_READ = 15;
+/** What Claude's part of the check is called when it goes wrong. */
+export const CLAUDE = "Claude’s reading";
 /** Jobs he has finished with are kept this long after they were last listed, to notice when one is listed again. */
 const FORGET_AFTER_DAYS = 180;
 
@@ -58,7 +63,7 @@ function similar(a: string, b: string): boolean {
 }
 const sameCompany = (a: string, b: string) => !!a && nameKey(a) === nameKey(b);
 
-type Rated = { job: FoundJob; judged: Judged; listed: OnRegister } & ReturnType<typeof preferences> & { lower: boolean };
+type Rated = { job: FoundJob; judged: Judged; listed: OnRegister; profile: number | null } & ReturnType<typeof preferences> & { lower: boolean };
 
 /** Everything jobs are compared with, looked up once as a check can go through thousands. */
 function gather(wants: Wants) {
@@ -89,7 +94,8 @@ function gather(wants: Wants) {
       if ("dropped" in judged) return null;
       if (!registered.has(job.company)) registered.set(job.company, onRegister(job.company));
       const listed = registered.get(job.company)!;
-      return { job, judged, listed, ...preferences(judged, listed, wants.minPay), lower: judged.lower };
+      const { reading } = job;
+      return { job, judged, listed, profile: reading ? profile(reading.wants) : null, ...preferences(judged, listed, wants.minPay), lower: judged.lower || !!reading?.experience };
     },
   };
 }
@@ -105,6 +111,8 @@ export type Sources = {
   register: () => Promise<void>;
   read: (url: string) => Promise<string>;
   wait: () => Promise<void>;
+  /** Claude compares postings with his profile. */
+  compare: (jobs: ToRead[], onRead: (id: string, reading: Reading) => void) => Promise<{ error: string }>;
 };
 const pause = () => new Promise<void>((done) => setTimeout(done, SAME_SITE_GAP_MS));
 const REAL: Sources = {
@@ -112,6 +120,7 @@ const REAL: Sources = {
   search: (wants, onProgress) => (wants.online === false ? Promise.resolve({ jobs: [], error: "" }) : searchOnline(searchesFor(wants, db.companies().filter((c) => c.on).flatMap(namesOf)), { onProgress })),
   gone: noLongerListed, register: refreshRegister, read: readLink,
   wait: pause,
+  compare: (jobs, onRead) => readJobs(jobs, db.entries(), db.facts(), onRead),
 };
 
 const running = () => db.lastCheck()?.finishedAt === "";
@@ -188,10 +197,73 @@ async function check(wants: Wants, sources: Sources, busy: Set<string>, progress
   for (const { job } of [...again, ...unread]) {
     const now = opened.get(job.id);
     // A posting that was read before is kept when it can't be read today.
-    if (now) db.updateFound(job.id, job.posting && now.unopened ? { triedOn: now.triedOn } : now);
+    if (now) db.updateFound(job.id, job.posting && now.unopened ? { triedOn: now.triedOn } : { ...now, ...(now.posting && isRewritten(job.posting, now.posting) && { reading: undefined }) });
   }
+
+  const toRead = nextToRead(db.foundJobs().map(rate).filter((r) => r !== null), applied);
+  let read = 0;
+  if (toRead.length) progress({ step: "read", done: 0, total: toRead.length });
+  const { error: claudeError } = toRead.length ? await sources.compare(toRead, (id, reading) => {
+    db.updateFound(id, { reading });
+    progress({ step: "read", done: ++read, total: toRead.length });
+  }) : { error: "" };
   tidy();
-  return { seen: jobs.length, companies: new Set(jobs.map((j) => nameKey(j.company))).size, sources: [{ name: ONLINE, error }, ...[...direct.failed].map(([name, why]) => ({ name, error: why }))] };
+  return { seen: jobs.length, companies: new Set(jobs.map((j) => nameKey(j.company))).size, sources: [{ name: ONLINE, error }, { name: CLAUDE, error: claudeError }, ...[...direct.failed].map(([name, why]) => ({ name, error: why }))] };
+}
+
+/** Whether a posting now says something else. Small changes, such as how long ago it was posted, don't count. */
+const SAME_WORDS = 0.9;
+function isRewritten(before: string, after: string): boolean {
+  const [x, y] = [before, after].map((s) => new Set(wordsOf(s)));
+  const shared = [...x].filter((w) => y.has(w)).length;
+  return shared < SAME_WORDS * Math.max(x.size, y.size);
+}
+
+const SKILL_BOOST = 2;
+const MOST_SKILLS = 5;
+const CLOSING_BOOST = 5;
+const CLOSES_SOON_DAYS = 14;
+/** The jobs Claude should read next: the ones he'd like most, helped by naming his skills or closing soon. */
+function nextToRead(rated: Rated[], applied: Job[]): FoundJob[] {
+  const skillEntries = new Set(db.entries().filter((e) => e.kind === "skills").map((e) => e.id));
+  const skills = db.facts().filter((f) => f.confirmed && skillEntries.has(f.entryId)).flatMap((f) => f.text.toLowerCase().replace(/^[^:]*:/, "").split(/[,()]/)).map((s) => s.trim()).filter((s) => s.length > 1);
+  const order = ({ job, score }: Rated) => {
+    const text = ` ${job.posting.toLowerCase().replace(/[^a-z0-9#+.]+|\.(?=\s|$)/g, " ")} `;
+    const named = skills.filter((s) => text.includes(` ${s} `)).length;
+    return (score ?? 0) + SKILL_BOOST * Math.min(named, MOST_SKILLS) + (job.closes && daysBetween(today(), job.closes) <= CLOSES_SOON_DAYS ? CLOSING_BOOST : 0);
+  };
+  return rated.filter(({ job, judged, lower }) => job.status === "open" && job.posting && !job.reading && !job.asked && !lower && (!judged.hidden || job.shown) && !isPast(job) && !hasTwin(job, applied))
+    .map((r) => ({ job: r.job, order: order(r) })).sort((a, b) => b.order - a.order).slice(0, MOST_READ).map((r) => r.job);
+}
+
+/** Has Claude read one job because he asked, opening its posting first if that's still to do. */
+export async function readFound(id: string, sources: Pick<Sources, "read" | "wait" | "compare"> = REAL): Promise<void> {
+  const job = db.foundJobs().find((j) => j.id === id);
+  if (!job || job.status !== "open" || job.asked) return;
+  db.updateFound(id, { asked: true, askError: "" });
+  let askError = "";
+  try {
+    let { posting } = job;
+    if (!posting) {
+      const last = db.lastCheck();
+      const busy = new Set(last?.startedAt.slice(0, 10) === today() ? last.busy : []);
+      const opened = (await openPostings([job], sources, { busy })).get(id);
+      if (opened?.status === "closed") throw new LinkError("The posting has been taken down, so the job has probably closed.", "gone");
+      if (!opened?.posting) throw new LinkError("The posting couldn’t be opened. You can add the job and paste its text there instead.", "unreadable");
+      db.updateFound(id, opened);
+      posting = opened.posting;
+    }
+    let done = false;
+    const { error } = await sources.compare([{ ...job, posting }], (_, reading) => {
+      done = true;
+      db.updateFound(id, { reading });
+    });
+    askError = error || (done ? "" : "Claude missed this one. Try again.");
+  } catch (e) {
+    if (!(e instanceof LinkError)) console.error(e);
+    askError = e instanceof LinkError ? e.message : "Something went wrong. Try again.";
+  }
+  if (db.foundJobs().some((j) => j.id === id)) db.updateFound(id, { asked: false, askError });
 }
 
 /** A company's own careers site only lists jobs that are open. */
@@ -292,14 +364,21 @@ export type Card = {
   id: string; title: string; company: string; favourite: boolean; url: string; when: string; place: string; kind: string; pay: string;
   /** YYYY-MM-DD or empty. */
   closes: string;
-  sponsor: string; note: string; warnings: Warning[]; score: number | null; missing: string[];
+  sponsor: string; note: string; warnings: Warning[]; missing: string[]; rating: Rating;
+  /** What Claude made of it, or null until it has been read. `old` is when his profile has changed since. */
+  read: { say: string; wants: Want[]; old: boolean } | null;
+  /** Claude is reading it because he asked, or why that didn't work. */
+  asked: boolean; askError: string;
 };
+export type Rating = { profile: number | null; preferences: number | null; label: string | null };
 export type HiddenJob = { id: string; title: string; company: string; place: string; url: string; say: string; quote: string };
 
 const MOST_SHOWN = 10;
 const WORTH_A_LOOK = 60;
 /** Jobs at his companies that nobody could confirm are open. A few are worth checking himself, but not a whole list of them. */
 const MOST_UNCONFIRMED = 4;
+/** Places kept for those when Claude has rated enough jobs to fill the list. */
+const KEPT_UNCONFIRMED = 2;
 
 const pounds = (n: number) => `£${n.toLocaleString("en-GB")}`;
 const payText = (pay: Pay | null) => (!pay ? "Not stated" : pay.low === null || pay.high === null ? pay.said : pay.low === pay.high ? pounds(pay.low) : `${pounds(pay.low)} to ${pounds(pay.high)}`);
@@ -325,19 +404,25 @@ function relistings(job: FoundJob, all: FoundJob[]): Warning[] {
   ].filter((say) => !!say).map((say) => ({ say: String(say) }));
 }
 
+const isPast = (j: FoundJob) => !!j.closes && j.closes < today();
+/** Both ratings count once there are two. */
+const ranked = (r: Rated) => ({ ...r, score: r.profile === null || r.score === null ? r.score : (r.profile + r.score) / 2 });
+
 const hasTwin = (job: FoundJob, applied: Job[]) => applied.some((a) => sameCompany(a.company, job.company) && similar(a.title, job.title));
 
-function card(r: Rated, applied: Job[], all: FoundJob[]): Card {
+function card(r: Rated, applied: Job[], all: FoundJob[], version: string): Card {
   const { job, judged } = r;
+  const { reading } = job;
   const note = [
     !job.posting && [job.unopened ? "Couldn’t open the posting" : "The posting hasn’t been opened yet", isStillOpen(job) ? "" : job.unopened ? ", so check it’s still open" : ", so it may have closed", "."].join(""),
     hasTwin(job, applied) && "You may already have this one in Applications.",
   ].filter(Boolean).join(" ");
-  const warnings = [...(judged.hidden ? [{ say: `${judged.hidden.say}.`, quote: judged.hidden.quote }] : []), ...judged.warnings, ...relistings(job, all)];
+  const warnings = [...(judged.hidden ? [{ say: `${judged.hidden.say}.`, quote: judged.hidden.quote }] : []), ...(reading?.experience ? [{ say: "They want more experience than you have.", quote: reading.experience }] : []), ...judged.warnings, ...relistings(job, all)];
   return {
     id: job.id, title: job.title, company: job.company, favourite: !!judged.favourite, url: job.url, when: job.firstSeen === today() ? "new today" : `found ${shortDay(job.firstSeen)}${job.openOn === today() ? ", still open today" : ""}`,
     place: judged.place.name || "Not stated", kind: judged.kind?.label ?? "Not stated", pay: payText(judged.pay), closes: job.closes,
-    sponsor: sponsorText(r), note, warnings, score: r.score, missing: r.missing,
+    sponsor: sponsorText(r), note, warnings, missing: r.missing, rating: { profile: r.profile, preferences: r.score, label: label(r.profile, r.score, !!reading?.experience) },
+    read: reading ? { say: reading.say, wants: reading.wants, old: reading.profile !== version } : null, asked: !!job.asked, askError: job.askError ?? "",
   };
 }
 
@@ -347,26 +432,47 @@ export function findings() {
   if (!wants) return null;
   const applied = db.jobs();
   const all = db.foundJobs();
+  const check = db.lastCheck();
   const { rate } = gather(wants);
-  const rated = all.filter((j) => j.status === "open" && !(j.closes && j.closes < today())).map(rate).filter((r) => r !== null)
-    .sort((a, b) => byBest(a, b) || Number(!a.job.posting) - Number(!b.job.posting));
+  const rated = all.filter((j) => j.status === "open" && !isPast(j)).map(rate).filter((r) => r !== null)
+    .sort((a, b) => byBest(ranked(a), ranked(b)) || Number(!a.job.posting) - Number(!b.job.posting));
   const hidden = rated.filter((r) => r.judged.hidden && !r.job.shown);
   const seen = rated.filter((r) => !r.judged.hidden || r.job.shown);
   // Jobs known to be open come first, so he isn't sent to ones that have closed.
   const good = seen.filter((r) => !r.lower && (r.score ?? 0) >= WORTH_A_LOOK && !hasTwin(r.job, applied));
-  const unconfirmed = good.filter((r) => !isStillOpen(r.job));
+  const read = good.filter((r) => r.profile !== null && r.profile >= WORTH_A_LOOK);
+  const unread = good.filter((r) => r.profile === null);
+  const unconfirmed = unread.filter((r) => !isStillOpen(r.job));
   const checkHimself = unconfirmed.filter((r) => r.judged.favourite).slice(0, MOST_UNCONFIRMED);
-  const worth = [...checkHimself, ...good.filter((r) => isStillOpen(r.job)), ...unconfirmed.filter((r) => !r.judged.favourite)].slice(0, MOST_SHOWN);
-  const top = new Set(seen.filter((r) => worth.includes(r)));
-  const check = db.lastCheck();
+  const shownRead = [...read.filter((r) => isStillOpen(r.job)), ...read.filter((r) => !isStillOpen(r.job))].slice(0, MOST_SHOWN - Math.min(checkHimself.length, KEPT_UNCONFIRMED));
+  const fill = new Set([...checkHimself, ...unread.filter((r) => isStillOpen(r.job)), ...unconfirmed.filter((r) => !r.judged.favourite)].slice(0, MOST_SHOWN - shownRead.length));
+  // Those with both ratings come first, then the ones Claude hasn't read.
+  const worth = [...shownRead, ...unread.filter((r) => fill.has(r))];
+  const top = new Set(worth);
+  const version = profileVersion(db.facts());
+  const errorOf = (name: string) => check?.sources.find((s) => s.name === name)?.error ?? "";
   return {
-    wants, check, running: check?.finishedAt === "",
-    worth: [...top].map((r) => card(r, applied, all)),
-    rest: seen.filter((r) => !top.has(r)).map((r) => card(r, applied, all)),
+    wants, check, running: check?.finishedAt === "", asked: seen.some((r) => r.job.asked),
+    worth: worth.map((r) => card(r, applied, all, version)),
+    rest: seen.filter((r) => !top.has(r)).map((r) => card(r, applied, all, version)),
     hidden: hidden.map(({ job, judged }): HiddenJob => ({ id: job.id, title: job.title, company: job.company, place: judged.place.name, url: job.url, say: judged.hidden!.say, quote: judged.hidden!.quote })),
-    canCheck: canCheck(), onlineError: (wants.online !== false && check?.sources.find((s) => s.name === ONLINE)?.error) || "",
+    canCheck: canCheck(), onlineError: wants.online !== false ? errorOf(ONLINE) : "", claudeError: errorOf(CLAUDE),
     problems: check?.sources.filter((s) => s.error && (s.name !== ONLINE || wants.online !== false)) ?? [],
   };
+}
+
+/** The two ratings for one of his applications, from the full fit check. Null for a job checked before ratings existed. */
+export function ratingOf(job: Job): Rating | null {
+  const score = job.fit && profile(job.fit.wants);
+  if (score === null) return null;
+  const wants = db.wants();
+  const found = db.foundJobs().find((j) => j.jobId === job.id);
+  const as: FoundJob = {
+    id: job.id, url: job.url, sources: [], type: "", pay: "", unopened: "", status: "added", shown: true, jobId: job.id, firstSeen: "", lastSeen: "",
+    ...found, title: job.title, company: job.company, places: found?.places ?? [job.location], posting: job.posting, closes: job.closes, posted: "",
+  };
+  const wanted = (wants && gather(wants).rate(as)?.score) ?? null;
+  return { profile: score, preferences: wanted, label: label(score, wanted, !!found?.reading?.experience) };
 }
 
 // Deciding

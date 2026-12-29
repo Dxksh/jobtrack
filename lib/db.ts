@@ -57,6 +57,7 @@ function open(): DatabaseSync {
   for (const [table, column] of [["replies", "reply"], ["preps", "prep"]])
     db.prepare(`update ${table} set ${column} = json_set(${column}, '$.writing', json('false'), '$.error', 'The app closed before this finished. Try again.')
       where json_extract(${column}, '$.writing')`).run();
+  db.exec("update found set job = json_set(job, '$.asked', json('false')) where json_extract(job, '$.asked')");
   db.exec("delete from checks where json_extract(run, '$.finishedAt') = ''");
   return db;
 }

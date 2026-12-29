@@ -1,4 +1,5 @@
 import type { Judged } from "./match.ts";
+import type { Match, Want, Weight } from "./types.ts";
 
 /** Rates found jobs in code, so the same facts always give the same number. */
 
@@ -43,11 +44,25 @@ export function preferences(job: Judged, register: OnRegister, minPay: number): 
   return { score: weight ? Math.round((100 * parts.reduce((sum, p) => sum + p.weight * p.grade, 0)) / weight) : null, parts, missing };
 }
 
+const COUNTS: Record<Weight, number> = { essential: 3, important: 2, nice: 1 };
+const HAS: Record<Match, number> = { yes: 1, partly: 0.5, unconfirmed: 0.5, no: 0 };
+/** Fewer requirements than this is too little to rate. */
+const LEAST_WANTS = 3;
+/** How much of what an employer asks for he has, from 0 to 100. Null when the posting said too little, or was read before importance was noted. */
+export function profile(wants: Want[]): number | null {
+  if (wants.length < LEAST_WANTS || wants.some((w) => !w.weight)) return null;
+  const total = wants.reduce((sum, w) => sum + COUNTS[w.weight!], 0);
+  return Math.round((100 * wants.reduce((sum, w) => sum + COUNTS[w.weight!] * HAS[w.match], 0)) / total);
+}
+
 export const LABELS = [[80, "Strong match"], [65, "Worth applying"], [50, "Maybe"], [0, "Unlikely"]] as const;
+/** A job that wants much more experience than he has is never called more than this. */
+const TOO_SENIOR = 64;
 /** Plain words for the average of the two ratings, once there are two. */
-export function label(profile: number | null, wanted: number | null) {
+export function label(profile: number | null, wanted: number | null, tooSenior = false) {
   if (profile === null || wanted === null) return null;
-  return LABELS.find(([from]) => (profile + wanted) / 2 >= from)![1];
+  const average = Math.min((profile + wanted) / 2, tooSenior ? TOO_SENIOR : 100);
+  return LABELS.find(([from]) => average >= from)![1];
 }
 
 type Ranked = Pick<Preferences, "score" | "missing"> & { lower: boolean };

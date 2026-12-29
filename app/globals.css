@@ -100,6 +100,10 @@ textarea { resize: vertical; display: block; }
 .found .primary { min-width: 104px; }
 .warn small { display: block; font-size: 15px; margin-top: 2px; }
 .ratings { flex: 1 1 232px; background: var(--ink); color: #fff; padding: 18px 20px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; font-size: 15px; color: var(--pale); text-align: center; }
+.ratings > b { font-size: 19px; color: #fff; }
+.ratings .text { color: #fff; }
+.rings { display: flex; justify-content: center; gap: 20px; }
+.rings > div { display: grid; justify-items: center; gap: 6px; }
 .ring { position: relative; width: 76px; height: 76px; }
 .ring b { position: absolute; inset: 0; display: grid; place-items: center; font-size: 24px; color: #fff; }
 .ring circle { fill: none; stroke: var(--ink-3); stroke-width: 6; }
@@ -110,7 +114,11 @@ textarea { resize: vertical; display: block; }
 .lists button { min-height: 44px; padding: 6px 20px; border: 0; border-radius: 8px; background: var(--chip); font-weight: 600; }
 .lists button:hover { background: #c5d5e0; }
 .lists button[aria-pressed=true] { background: var(--ink); color: #fff; }
-.rows .score { font-size: 15px; color: var(--soft); }
+.rows .score { font-size: 15px; color: var(--soft); display: flex; flex-wrap: wrap; gap: 0 14px; }
+.rows .score b { color: var(--ink); }
+/* The title has its own line, with the ratings and buttons under it. */
+.rows.jobs li:not(.undo) { justify-content: space-between; }
+.rows.jobs li:not(.undo) > :first-child { flex-basis: 100%; }
 .rows .bad { color: var(--flag); }
 .rows a:not(.plain, .text) { color: var(--ink); font-weight: 600; text-decoration: none; }
 .rows a:not(.plain, .text):hover { text-decoration: underline; }
@@ -193,6 +201,7 @@ summary::-webkit-details-marker { display: none; }
 .more ul { display: grid; gap: 10px; margin-top: 12px; color: var(--soft); }
 .posting { white-space: pre-line; max-width: 80ch; overflow-wrap: anywhere; }
 .more .posting { margin-top: 12px; }
+.found .needs { gap: 0; color: var(--ink); }
 .working { padding: 48px 24px; gap: 6px; }
 .working h2 { font-size: 24px; animation: breathe 2.4s ease-in-out infinite; }
 @keyframes breathe { 50% { opacity: .55; } }

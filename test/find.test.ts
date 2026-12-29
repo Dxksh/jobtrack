@@ -3,10 +3,11 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, beforeEach, test } from "node:test";
-import { addMonths, today } from "../lib/dates.ts";
+import { addDays, addMonths, today } from "../lib/dates.ts";
 import { CAREERS_SITE } from "../lib/listings.ts";
 import { ONLINE, type Listed } from "../lib/online.ts";
 import { LinkError } from "../lib/posting.ts";
+import type { Reading, Want } from "../lib/types.ts";
 
 const folder = mkdtempSync(path.join(tmpdir(), "jobtrack-test-"));
 process.env.JOBTRACK_DATA = folder;
@@ -15,21 +16,32 @@ writeFileSync(path.join(folder, "sponsors.json"), JSON.stringify({ date: today()
 const db = await import("../lib/db.ts");
 const { asLines, coverage, followCompanies, isCompany } = await import("../lib/companies.ts");
 const { visaCheck } = await import("../lib/overview.ts");
-const { addToApplications, findings, isDue, openPostings, runCheck, undoAdd } = await import("../lib/find.ts");
+const { profileVersion } = await import("../lib/reading.ts");
+const { addToApplications, CLAUDE, findings, isDue, openPostings, ratingOf, readFound, runCheck, undoAdd } = await import("../lib/find.ts");
 after(() => rmSync(folder, { recursive: true, force: true }));
 
 const listed = (title: string, company: string, more: Partial<Listed> = {}): Listed =>
   ({ from: ONLINE, title, company, places: ["Leeds, UK"], url: `https://${company.toLowerCase().replace(/\W/g, "")}.example/${encodeURIComponent(title)}`, ref: `${company}-${title}`, type: "", pay: "", posted: "", ...more });
 const words = (title: string, extra = "") => `${title}\nYou will build software in Python and SQL with other developers. ${extra}`;
 type Pages = Record<string, string | LinkError>;
+/** What a pretend Claude says about a job, by title: how many of four must-haves he has. Jobs left out aren't read. */
+type Reads = Record<string, { has: number; experience?: string }>;
+let sentToClaude: string[] = [];
+const wants = (has: number): Want[] => Array.from({ length: 4 }, (_, i) => ({ need: `Need ${i}`, match: i < has ? "yes" : "no", why: "", weight: "essential" }));
+const comparing = (reads: Reads, error = "") => async (jobs: { id: string; title: string }[], onRead: (id: string, r: Reading) => void) => {
+  sentToClaude.push(...jobs.map((j) => j.title));
+  for (const j of jobs) if (reads[j.title]) onRead(j.id, { say: `About ${j.title}`, wants: wants(reads[j.title].has), experience: reads[j.title].experience ?? "", profile: profileVersion(db.facts()) });
+  return { error };
+};
 /** Runs a check against a pretend search and pretend pages, and returns the pages it opened. */
 /** What the online search has been asked about since the last test. */
 const asked: string[] = [];
-async function check(jobs: Listed[], pages: Pages = {}, { error = "", gone = [] as string[], direct = [] as Listed[], failed = [] as [string, string][] } = {}) {
+async function check(jobs: Listed[], pages: Pages = {}, { error = "", gone = [] as string[], direct = [] as Listed[], failed = [] as [string, string][], reads = {} as Reads, claudeError = "" } = {}) {
   const opened: string[] = [];
+  sentToClaude = [];
   await runCheck({
     listings: async () => ({ jobs: direct, failed: new Map(failed) }),
-    search: async () => ({ jobs, error }), gone: async (refs) => { asked.push(...refs); return new Set(gone); }, register: async () => {}, wait: async () => {},
+    search: async () => ({ jobs, error }), gone: async (refs) => { asked.push(...refs); return new Set(gone); }, register: async () => {}, wait: async () => {}, compare: comparing(reads, claudeError),
     read: async (url) => {
       opened.push(url);
       const job = [...direct, ...jobs].find((j) => j.url === url);
@@ -349,4 +361,110 @@ test("with the online search switched off, it isn't even asked which jobs have c
   assert.ok(findings()!.canCheck);
   await check([]);
   assert.equal(asked.length, 1);
+});
+
+test("jobs with both ratings come first by their average, and a poor profile match leaves the top list", async () => {
+  await check([listed("Graduate Software Engineer", "Ashlar Rail"), listed("Junior Software Engineer", "Tidewell Water"), listed("Graduate Data Analyst", "Firm A"), listed("Graduate Software Developer", "Firm B")],
+    {}, { reads: { "Graduate Software Engineer": { has: 3 }, "Junior Software Engineer": { has: 4 }, "Graduate Data Analyst": { has: 1 } } });
+  const { worth, rest } = findings()!;
+  assert.deepEqual(worth.map((j) => [j.title, j.rating.profile]), [["Junior Software Engineer", 100], ["Graduate Software Engineer", 75], ["Graduate Software Developer", null]]);
+  assert.deepEqual([worth[0].read!.say, worth[0].rating.label, worth[2].read, worth[2].rating.label], ["About Junior Software Engineer", "Strong match", null, null]);
+  assert.deepEqual(rest.map((j) => [j.title, j.rating.profile]), [["Graduate Data Analyst", 25]]);
+});
+
+test("a job is read once, and again only when its posting is rewritten", async () => {
+  const job = listed("Graduate Software Engineer", "Ashlar Rail");
+  const reads = { [job.title]: { has: 4 } };
+  const reopen = () => db.updateFound(db.foundJobs()[0].id, { triedOn: "2026-01-01", openOn: "2026-01-01" });
+  await check([job], {}, { reads });
+  assert.deepEqual(sentToClaude, [job.title]);
+  reopen();
+  const long = words(job.title, "Our team looks after ticket machines, timetables, signals, bridges, depots, freight, staff rotas and lost property across the north.");
+  await check([job], {}, { reads });
+  assert.deepEqual(sentToClaude, []);
+  reopen();
+  await check([job], { [job.title]: long }, { reads });
+  assert.deepEqual(sentToClaude, [job.title]);
+  reopen();
+  await check([job], { [job.title]: `${long} Posted yesterday.` }, { reads });
+  assert.deepEqual(sentToClaude, []);
+});
+
+test("Claude reads at most 15 jobs a check, never hidden ones, and the best first", async () => {
+  const many = Array.from({ length: 18 }, (_, i) => listed(`Graduate Software Engineer ${"ABCDEFGHIJKLMNOPQR"[i]}`, `Firm ${i}`));
+  const hidden = listed("Graduate Software Engineer Z", "Firm Z");
+  const soon = listed("Graduate Software Engineer Soon", "Firm S");
+  await check([...many, hidden, soon], { [hidden.title]: words(hidden.title, "Applicants must be British citizens."), [soon.title]: words(soon.title, `Closing date: ${addDays(today(), 5)}`) });
+  assert.equal(findings()!.hidden.length, 1);
+  assert.equal(sentToClaude.length, 15);
+  assert.equal(sentToClaude[0], soon.title);
+  assert.ok(!sentToClaude.includes(hidden.title));
+});
+
+test("when Claude can't read, the jobs are still there and the reason is given", async () => {
+  await check([listed("Graduate Software Engineer", "Ashlar Rail")], {}, { claudeError: "You’ve reached your Claude usage limit." });
+  const f = findings()!;
+  assert.deepEqual([f.worth.length, f.worth[0].rating.profile, f.claudeError], [1, null, "You’ve reached your Claude usage limit."]);
+  assert.deepEqual(f.problems.map((p) => p.name), [CLAUDE]);
+});
+
+test("a job that wants far more experience is never in the top list or called more than Maybe", async () => {
+  await check([listed("Graduate Software Engineer", "Ashlar Rail")], {}, { reads: { "Graduate Software Engineer": { has: 4, experience: "at least six years" } } });
+  const { worth, rest } = findings()!;
+  assert.equal(worth.length, 0);
+  assert.equal(rest[0].rating.label, "Maybe");
+  assert.deepEqual(rest[0].warnings[0], { say: "They want more experience than you have.", quote: "at least six years" });
+});
+
+test("he can have one job read, which opens its posting first if need be", async () => {
+  const job = listed("Graduate Software Engineer", "Ashlar Rail");
+  await check([job], { [job.title]: new LinkError("no", "unreadable") });
+  const { id } = db.foundJobs()[0];
+  const compare = comparing({ [job.title]: { has: 3 } });
+  const wait = async () => {};
+  await readFound(id, { read: async () => { throw new LinkError("no", "gone"); }, wait, compare });
+  assert.match(findings()!.worth[0].askError, /taken down/);
+  const reading = readFound(id, { read: async () => words(job.title), wait, compare });
+  assert.ok(findings()!.asked && findings()!.worth[0].asked);
+  await reading;
+  const [card] = findings()!.worth;
+  assert.deepEqual([card.rating.profile, card.asked, card.askError, card.note], [75, false, "", ""]);
+  await readFound(id, { read: async () => "", wait, compare: async () => ({ error: "Claude couldn’t finish this." }) });
+  assert.deepEqual([findings()!.worth[0].askError, findings()!.worth[0].rating.profile], ["Claude couldn’t finish this.", 75]);
+});
+
+test("a reading made before his profile changed says so", async () => {
+  await check([listed("Graduate Software Engineer", "Ashlar Rail")], {}, { reads: { "Graduate Software Engineer": { has: 4 } } });
+  assert.equal(findings()!.worth[0].read!.old, false);
+  const { id } = db.foundJobs()[0];
+  db.updateFound(id, { reading: { ...db.foundJobs()[0].reading!, profile: "before" } });
+  assert.equal(findings()!.worth[0].read!.old, true);
+});
+
+test("an application is rated from its own fit check, whether it was found or pasted in", async () => {
+  const fit = (list: Want[]) => ({ verdict: "", catch: "", wants: list, templateId: "" });
+  await check([listed("Graduate Software Engineer", "Ashlar Rail")], {}, { reads: { "Graduate Software Engineer": { has: 4 } } });
+  const liked = findings()!.worth[0].rating.preferences;
+  let id = "";
+  addToApplications(db.foundJobs()[0].id, (jobId) => { id = jobId; });
+  assert.equal(ratingOf(db.job(id)!), null);
+  db.updateJob(id, { fit: fit(wants(2)) });
+  assert.deepEqual([ratingOf(db.job(id)!)!.profile, ratingOf(db.job(id)!)!.preferences], [50, liked]);
+
+  const pasted = db.addJob(words("Graduate Software Engineer"));
+  db.updateJob(pasted, { title: "Graduate Software Engineer", company: "Ashlar Rail", location: "Leeds, UK", fit: fit(wants(4)) });
+  assert.deepEqual([ratingOf(db.job(pasted)!)!.profile, ratingOf(db.job(pasted)!)!.preferences], [100, liked]);
+  db.updateJob(pasted, { fit: fit(wants(4).map(({ need, match, why }) => ({ need, match, why }))) });
+  assert.equal(ratingOf(db.job(pasted)!), null);
+});
+
+test("a well rated job isn't pushed out by ones nobody could open", async () => {
+  followCompanies(["Tidewell"]);
+  const shut = ["Payments", "Mapping", "Billing", "Search"].map((w) => listed(`Graduate ${w} Software Engineer`, "Tidewell"));
+  const rated = Array.from({ length: 9 }, (_, i) => listed(`Graduate Software Engineer ${"ABCDEFGHI"[i]}`, `Firm ${i}`));
+  await check([...shut, ...rated.slice(0, 7)], Object.fromEntries(shut.map((j) => [j.title, new LinkError("no", "unreadable")])), { reads: Object.fromEntries(rated.map((j) => [j.title, { has: 4 }])) });
+  const split = () => { const { worth } = findings()!; return [worth.filter((j) => j.read).length, worth.filter((j) => !j.read).length]; };
+  assert.deepEqual(split(), [7, 3]);
+  await check([...shut, ...rated], {}, { reads: Object.fromEntries(rated.map((j) => [j.title, { has: 4 }])) });
+  assert.deepEqual(split(), [8, 2]);
 });

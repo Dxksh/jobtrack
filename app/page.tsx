@@ -1,17 +1,18 @@
 import Link from "next/link";
 import { Progress, Submit, Watch } from "@/components/bits";
-import { StartCheck } from "@/components/found";
+import { StartCheck, TopJobs } from "@/components/found";
 import { fullDay, today } from "@/lib/dates";
-import { isDue } from "@/lib/find";
+import { findings, isDue } from "@/lib/find";
 import { overview } from "@/lib/overview";
 import { lastDate } from "@/lib/progress";
 import { markAssessed, markChased } from "./actions";
 
 export default function Home() {
   const { todo, recent, total, busy } = overview();
+  const found = findings();
   return (
     <>
-      {busy && <Watch />}
+      {(busy || found?.running || found?.asked) && <Watch />}
       {isDue() && <StartCheck />}
       <div className="title"><h1>Home</h1><p>{fullDay(today())}</p></div>
       <section className="list">
@@ -33,6 +34,14 @@ export default function Home() {
             </ul>
           )}
       </section>
+      {found && (
+        <section className="list">
+          <div className="head"><h2>Top jobs today</h2><Link className="text" href="/find">See all</Link></div>
+          {found.running && <p className="sub" role="status">Checking for new jobs.</p>}
+          <TopJobs jobs={found.worth} />
+          {!found.running && found.worth.length === 0 && <p className="card sub">Nothing worth a look right now.</p>}
+        </section>
+      )}
       <section className="list">
         <div className="head"><h2>Recent applications</h2>{total > 0 && <Link className="text" href="/applications">See all</Link>}</div>
         {recent.length === 0

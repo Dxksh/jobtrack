@@ -7,7 +7,7 @@ import * as db from "@/lib/db";
 import { makeDocument, type Document } from "@/lib/documents";
 import type { Draft } from "@/lib/answers";
 import { followCompanies } from "@/lib/companies";
-import { addToApplications, isDue, startCheck, undoAdd } from "@/lib/find";
+import { addToApplications, isDue, readFound, startCheck, undoAdd } from "@/lib/find";
 import { asLink } from "@/lib/posting";
 import { refreshRegister, register } from "@/lib/register";
 import { reveal, saveFolder, saveNew } from "@/lib/save";
@@ -195,6 +195,12 @@ export async function addFound(id: string): Promise<string> {
 
 export async function undoFound(id: string) {
   undoAdd(id);
+  refresh();
+}
+
+/** Has Claude read one job now, instead of waiting for its turn. */
+export async function readNow(id: string) {
+  void readFound(id);
   refresh();
 }
 

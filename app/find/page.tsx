@@ -5,7 +5,7 @@ import { Submit, Watch } from "@/components/bits";
 import { FoundLists, StartCheck } from "@/components/found";
 import { WantsForm } from "@/components/wants-form";
 import { fullDay, shortDay, today } from "@/lib/dates";
-import { findings, isDue } from "@/lib/find";
+import { CLAUDE, findings, isDue } from "@/lib/find";
 import { KIND_LABELS, type Check, type Wants } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Find jobs" };
@@ -36,16 +36,21 @@ function LookingFor({ wants }: { wants: Wants }) {
   );
 }
 
+/** Each part of a check fills a third of the bar. */
+const STEPS: Record<Check["step"], { from: number; say: string }> = {
+  search: { from: 0, say: "searches done" }, open: { from: 1 / 3, say: "postings opened" }, read: { from: 2 / 3, say: "postings read by Claude" },
+};
+
 function Checking({ check }: { check: Check }) {
   const share = check.total ? check.done / check.total : 0;
-  // Searching is the shorter part, so it fills the first third of the bar.
-  const width = check.step === "search" ? share / 3 : (1 + 2 * share) / 3;
+  const { from, say } = STEPS[check.step];
+  const width = from + share / 3;
   return (
     <section className="card checking">
       <h2>Checking for new jobs</h2>
       <div className="bar" aria-hidden="true"><i style={{ width: `${Math.round(100 * width)}%` }} /></div>
       <p className="sub" role="status">
-        {check.step === "search" ? (check.total ? `${check.done} of ${check.total} searches done.` : "Starting.") : `${check.done} of ${check.total} postings opened.`} You can keep using the app.
+        {check.total ? `${check.done} of ${check.total} ${say}.` : "Starting."} You can keep using the app.
       </p>
     </section>
   );
@@ -57,7 +62,7 @@ export default function FindJobs() {
   if (!f) return <>{title}<WantsForm wants={null} companies="" first /></>;
 
   const { wants, check, running, worth, problems } = f;
-  const failed = problems.filter((p) => p.error !== f.onlineError);
+  const failed = problems.filter((p) => p.error !== f.onlineError && p.name !== CLAUDE);
   const anyNew = worth.some((j) => j.when === "new today");
   const lists = <FoundLists worth={worth} rest={f.rest} hidden={f.hidden} problems={problems} heading={running ? (anyNew ? "Today’s list" : "The list so far") : worth.length && !anyNew ? "Still open from earlier days" : undefined} />;
   const empty = !worth.length && !f.rest.length && !f.hidden.length;
@@ -65,6 +70,7 @@ export default function FindJobs() {
   if (running) return <>{title}<Watch /><Checking check={check!} />{!empty && lists}</>;
   return (
     <>
+      {f.asked && <Watch />}
       {isDue() && <StartCheck />}
       {title}
       <section className="list">
@@ -77,7 +83,7 @@ export default function FindJobs() {
         </div>
         <LookingFor wants={wants} />
         {!f.canCheck && <p className="card sub">The online search is switched off in your profile, so there’s nothing to check.</p>}
-        {(f.onlineError || failed.length >= MANY_FAILED) && <div className="notice" role="alert"><p>{[f.onlineError, failed.length >= MANY_FAILED && `${failed.length} companies’ careers sites couldn’t be checked.`].filter(Boolean).join(" ")} Jobs found earlier are still here.</p></div>}
+        {(f.onlineError || f.claudeError || failed.length >= MANY_FAILED) && <div className="notice" role="alert"><p>{[f.onlineError, failed.length >= MANY_FAILED && `${failed.length} companies’ careers sites couldn’t be checked.`, f.claudeError].filter(Boolean).join(" ")} Jobs found earlier are still here.</p></div>}
       </section>
       {(!empty || problems.length > 0) && lists}
     </>

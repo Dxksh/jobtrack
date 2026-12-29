@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Judged } from "../lib/match.ts";
-import { byBest, label, preferences } from "../lib/rate.ts";
+import { byBest, label, preferences, profile } from "../lib/rate.ts";
+import type { Want } from "../lib/types.ts";
 
 const best: Judged = {
   role: { name: "software", grade: 1, sponsorPay: 38_290 }, place: { name: "London", grade: 1, uk: true }, kind: { name: "scheme", label: "Graduate scheme", grade: 1, months: 0 },
@@ -77,4 +78,18 @@ test("a scheme at a company he picked beats the same job elsewhere", () => {
   assert.ok(scheme > other && other > notPicked);
   assert.equal(scheme, 100);
   assert.ok(rate({ ...says("silent"), favourite: true, place: { name: "Hull", grade: 0.7, uk: true } }).score! > rate({ ...says("silent"), favourite: false }).score!);
+});
+
+test("the profile rating counts must-haves three times as much as a bonus, and is the same every time", () => {
+  const want = (weight: Want["weight"], match: Want["match"]): Want => ({ need: "", why: "", weight, match });
+  const list = [want("essential", "yes"), want("important", "partly"), want("nice", "no")];
+  assert.equal(profile(list), 67);
+  assert.equal(profile([...list].reverse()), 67);
+  assert.equal(profile([want("essential", "unconfirmed"), want("important", "partly"), want("nice", "partly")]), 50);
+  assert.equal(profile(list.slice(1)), null);
+  assert.equal(profile([...list, want(undefined, "yes")]), null);
+});
+
+test("a job that wants far more experience is Maybe at best", () => {
+  assert.deepEqual([label(100, 100, true), label(20, 20, true)], ["Maybe", "Unlikely"]);
 });

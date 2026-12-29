@@ -122,10 +122,22 @@ export type VisaSignal = {
 export type VisaChoice = { setAside: boolean; sponsor: { name: string; town: string } | null; noneOfThese: boolean };
 
 export type Match = "yes" | "partly" | "unconfirmed" | "no";
+/** How much a posting says a requirement matters. "essential" is only used when its own words say so. */
+export type Weight = "essential" | "important" | "nice";
+/** One thing an employer asks for. `weight` is missing on jobs checked before ratings existed. */
+export type Want = { need: string; match: Match; why: string; weight?: Weight };
+/** What Claude made of a found job. `experience` is the posting's words when it wants much more experience than he has. */
+export type Reading = {
+  say: string;
+  wants: Want[];
+  experience: string;
+  /** Which version of his profile it was compared with. */
+  profile: string;
+};
 export type Fit = {
   verdict: string;
   catch: string;
-  wants: { need: string; match: Match; why: string }[];
+  wants: Want[];
   templateId: string;
   /** Missing on jobs checked before the visa check existed. */
   visa?: VisaSignal;
@@ -218,6 +230,11 @@ export type FoundJob = {
   openOn?: string;
   /** The day it was listed again after closing. */
   relisted?: string;
+  /** Missing until Claude has read the posting. */
+  reading?: Reading;
+  /** While Claude reads it because he asked, and why that failed. */
+  asked?: boolean;
+  askError?: string;
 };
 /** One run through the sources. */
 export type Check = {
@@ -225,7 +242,7 @@ export type Check = {
   startedAt: string;
   /** Empty while it is running. */
   finishedAt: string;
-  step: "search" | "open";
+  step: "search" | "open" | "read";
   done: number;
   total: number;
   /** Everything the sources listed, before any was dropped. */
