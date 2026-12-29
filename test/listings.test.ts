@@ -92,6 +92,19 @@ test("whatever a site sends for one job is cut to a sensible length", () => {
   assert.ok(Date.now() - started < 2_000, `${Date.now() - started} ms`);
 });
 
+test("the next page has to be on the same site, with an address of a sensible length", () => {
+  const link = "page:https://ashlar.example/jobs";
+  const nextOf = (href: string) => read(link, `<a href="/job/x/123">Engineer</a><a href="${href}">2</a>`).more;
+  assert.deepEqual(nextOf("?startrow=25&amp;q=a"), [{ url: "https://ashlar.example/jobs?startrow=25&q=a" }]);
+  assert.deepEqual(nextOf("https://other.example/jobs?startrow=25"), []);
+  assert.deepEqual(nextOf(`?startrow=25&q=${"a".repeat(3_000_000)}`), []);
+  assert.deepEqual(nextOf(`?startrow=25&q=${"é".repeat(900)}`), [], "it grows past the limit once written out as an address");
+  const listing = listingOf("Ashlar Rail", link, ["graduate"], TODAY)!;
+  const started = Date.now();
+  assert.equal(listing.read('<a href="1x">B</a>'.repeat(50_000), { url: `https://ashlar.example/${"/job/1".repeat(500_000)}` }), null);
+  assert.ok(Date.now() - started < 500);
+});
+
 test("links that aren't a careers system we know, or aren't safe, are refused", () => {
   for (const link of ["", "https://ashlar.example/jobs", "http://jobs.lever.co/ashlar", "page:javascript:alert(1)", "https://jobs.lever.co/", "https://jobs.lever.co.evil.example/ashlar", "https://jobs.lever.co/..%2f"]) assert.equal(listingOf("Ashlar", link, ["a"], TODAY), null, link);
   assert.deepEqual(read("https://jobs.lever.co/ashlar", [{ text: "Engineer", hostedUrl: "javascript:alert(1)" }]).jobs, []);

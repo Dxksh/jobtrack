@@ -284,7 +284,7 @@ function placeBeside(html: string): string {
 const webPage = (company: string, link: string): Listing => ({
   asks: [{ url: link }],
   read: (b, asked) => {
-    if (typeof b !== "string") return null;
+    if (typeof b !== "string" || asked.url.length >= LONGEST_ADDRESS) return null;
     const html = b.slice(0, LONGEST_PAGE).replace(/<!--|-->/g, " ").replace(/&#0?39;/g, "’").replace(/&nbsp;/g, " ");
     const resolve = (href: string, from: URL | string) => {
       const url = href.length < LONGEST_ADDRESS ? URL.parse(href, from)?.href ?? "" : "";
@@ -314,13 +314,14 @@ const webPage = (company: string, link: string): Listing => ({
       if (found.length === MOST_ON_A_PAGE) break;
     }
     const nextAt = (link: string) => Number(NEXT_PAGE.exec(link)?.[2] ?? 0);
-    const next = [...html.matchAll(/\shref="([^"]*)"/g)].map((m) => m[1].replaceAll("&amp;", "&")).filter((l) => nextAt(l) > nextAt(asked.url)).sort((x, y) => nextAt(x) - nextAt(y))[0];
+    const next = [...html.matchAll(/\shref="([^"]*)"/g)].filter((m) => m[1].length < LONGEST_ADDRESS && NEXT_PAGE.test(m[1])).map((m) => resolve(m[1].replaceAll("&amp;", "&"), asked.url))
+      .filter((l) => nextAt(l) > nextAt(asked.url) && new URL(l).origin === new URL(asked.url).origin).sort((x, y) => nextAt(x) - nextAt(y))[0];
     return {
       jobs: jobs(company, found.map((f, i) => {
         const beside = html.slice(f.at, Math.min(f.at + NEARBY, found[i + 1]?.at ?? Infinity));
         return { title: f.title, places: [placeBeside(beside)], url: f.url, type: typeBeside(beside) };
       })),
-      more: next && found.length ? [{ url: new URL(next, asked.url).href }] : [],
+      more: next && found.length ? [{ url: next }] : [],
     };
   },
 });
