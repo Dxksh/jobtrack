@@ -29,6 +29,8 @@ export type Line = {
   was?: string | null;
   /** Set when he has read a flagged line and says it is right. */
   accepted?: boolean;
+  /** Set when he typed this wording himself, so shortening leaves it alone. */
+  own?: boolean;
 };
 export type EntryStyle = "job" | "project" | "education" | "simple";
 export type CvEntry = {

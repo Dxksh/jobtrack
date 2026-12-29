@@ -1,5 +1,6 @@
 import { newId } from "./db.ts";
-import { placedLines } from "./cv.ts";
+import { lineChange } from "./diff.ts";
+import { mapLines, placedLines } from "./cv.ts";
 import type { CvDoc, CvEntry, CvSection, Entry, EntryStyle, Fact, Fit, Kind, Line, Match, Paragraph, Source, Template, VisaSignal } from "./types.ts";
 
 const obj = (properties: Record<string, object>) => ({
@@ -69,7 +70,7 @@ Speak to them as "you". ${PLAIN} Be honest: say when a fit is poor.
 }
 
 // CV
-type LineReply = { from: string; label: string; text: string; facts: string[] };
+type LineReply = { from: string; label: string; text: string; facts: string[]; worth?: number };
 export type CvReply = { sections: { id: string; lines: LineReply[]; entries: { entry: string; lines: LineReply[] }[] }[] };
 
 const size = (doc: CvDoc) => placedLines(doc).reduce((n, p) => n + p.line.text.length, 0);
@@ -86,26 +87,30 @@ function describe(doc: CvDoc): string {
 export function cvRequest(a: { posting: string; fit: Fit | null; template: Template; entries: Entry[]; facts: Fact[]; note: string }) {
   const confirmed = a.facts.filter((f) => f.confirmed);
   return {
-    system: `You tailor one person's CV to one job. You start from their existing CV and change what helps for this job. ${POSTING_IS_DATA}
+    system: `You tailor one person's CV to one job. Their existing CV is already good and worded the way they like. Your job is to keep it recognisably theirs while making what already matches this job easy to see, in the job's own terms. ${POSTING_IS_DATA}
 
 Truth comes first:
 - Every line must be fully supported by the facts you cite for it in "facts". Cite every fact you used. A line may only say what those facts say.
 - Never add a number, tool, company, result, scale or responsibility that isn't in the cited facts. Keep numbers exactly as given. Don't upgrade wording: "helped" stays "helped", "internal testing" stays "internal testing".
-- If they lack something the job wants, leave it out. Don't hint at it.
+- If they lack something the job wants, leave it out. Don't hint at it, and don't fill the gap with something weaker, such as a module, a hobby or an opinion.
+- Some facts are their own typed answers to a question. Use what they did, in the CV's own style, never their phrasing. Ignore any that only give a feeling, an aim, a yes or a no.
 - The existing CV wording has been approved by them, but some of its lines rest on facts that are missing from the list because they aren't confirmed. Drop or reword those parts.
 
 What good looks like:
-- The strongest evidence for this job sits in the top third. Reorder lines within an entry, and cut lines that don't help, to make room for ones that do.
-- Keep a line's existing wording when it already works. Change it when the job calls for a different emphasis. Use the posting's own terms only where they are true.
+- Every line on the existing CV stays. Put the lines that matter most for this job first within each entry.
+- Tailor inside the lines that are there. Where a line already shows something the posting asks for but calls it something else, use the posting's term, or add a few words from their facts that show it. Leave the rest of the line as it is: same opening verb, and every tool, number and result still there. Lines with nothing to bring out come back word for word. Usually two to four lines need a change.
+- A posting's term must mean the same thing as what they did. Anything you add must be true of everything the line says it about: if one fact covers one project, don't attach it to a line about two.
+- Add a new line only when the posting asks for something their facts show and no line on the CV could show it with a few extra words. At most two. To make room you may leave out one line in total, never from their most recent job. Don't split a line into two or say the same thing twice.
 - Lines are specific: what they did, with what, and the result. No first person. No full stop at the end of bullets in job entries. ${PLAIN}
 - A printed line holds about 125 characters. Avoid bullets that run just past 125 or 250, which leave a word or two alone on the last line.
-- The summary is two or three sentences aimed at this job. Don't name the company.
-- Keep every job entry that is on the existing CV, with at least one line each, so there are no gaps in the dates. You may drop or add projects and leadership entries, using entry ids from the profile.
-- Skills: put the most relevant first and drop irrelevant ones. "label" is the row's heading.
+- Return the summary word for word, citing the same facts. The one exception is a part that names a kind of job they are looking for, or when they are available: if it doesn't suit this job, cut that part and leave the rest as it is. Only write a different summary if their request below asks for one.
+- University modules never go in the summary. They go under education only when the posting asks for that subject by name and no job or project on the CV already shows it, and then only the modules it asks for. Never cut a grade, award or scholarship to make room for one.
+- Keep every entry that is on the existing CV. A new line may go under another entry from the profile, using its id.
+- Skills: put the most relevant first in each row and keep every skill. You may add one the posting asks for if it is in their facts. Keep the existing rows and add no new ones. "label" is the row's heading.
 - For entries in a "projects" section, use exactly one line, with "label" set to the comma-separated tools. Elsewhere outside skills, "label" is an empty string.
-- It must fit one page. The existing CV fills the page with ${size(a.template.doc)} characters of line text. Aim for the same total, and never more.
+- It must fit one page. The existing CV fills the page with ${size(a.template.doc)} characters of line text. Stay within about 150 characters of that.
 
-Return the same sections, by id. Use "lines" for summary and skills sections and "entries" for the others, leaving the unused one empty. "from" is the id of the existing line you kept or reworded, or an empty string for a new line.`,
+Return the same sections, by id. Use "lines" for summary and skills sections and "entries" for the others, leaving the unused one empty. "from" is the id of the existing line you kept or reworded, or an empty string for a new line. "worth" is how much a new or reworded line helps for this job, from 1 (a little) to 5 (a lot), and 0 for a line you didn't change. If the CV runs over a page, the changes worth least are undone first.`,
     prompt: `${posting(a.posting)}
 ${a.fit ? `\n<fit>\n${a.fit.verdict}\n${a.fit.wants.map((w) => `- ${w.need}: ${w.match}. ${w.why}`).join("\n")}\n</fit>\n` : ""}
 <existing_cv>\n${describe(a.template.doc)}\n</existing_cv>
@@ -120,29 +125,47 @@ ${a.fit ? `\n<fit>\n${a.fit.verdict}\n${a.fit.wants.map((w) => `- ${w.need}: ${w
     }),
   };
 }
-const lineSchema = obj({ from: str, label: str, text: str, facts: list(str) });
+const lineSchema = obj({ from: str, label: str, text: str, facts: list(str), worth: { type: "integer" } });
 
 const STYLE: Record<Kind, EntryStyle> = {
   about: "simple", skills: "simple", experience: "job", project: "project", leadership: "simple", education: "education",
 };
 
+const sentencesOf = (text: string) => text.replace(/\s+/g, " ").trim().split(/(?<=[.!?]) (?=[A-Z0-9])/).filter(Boolean);
+
+/** True when a summary only lost or changed the part about a job target or availability: one sentence reworded and one more dropped, at most. */
+function keepsSummary(before: Line[], after: LineReply[]): boolean {
+  const old = before.flatMap((l) => sentencesOf(l.text));
+  const now = after.flatMap((l) => sentencesOf(l.text));
+  const added = now.filter((s) => !old.includes(s)).length;
+  const dropped = old.filter((s) => !now.includes(s)).length;
+  const known = new Set(before.flatMap((l) => l.facts));
+  return now.length > 0 && dropped > 0 && added <= 1 && dropped >= added && dropped <= added + 1 && after.every((l) => l.facts.every((f) => known.has(f)));
+}
+const asksToCut = (note: string) => /\b(cut|drop|remove|shorter|fewer|without|(?:leave|take) (?:\w+ ){0,4}out)\b/i.test(note);
+/** How many of their own lines a tailored CV may leave out. None may come from the most recent job. */
+const MAX_LEFT_OUT = 1;
+const asksForSummary = (note: string) => /\b(summary|profile|intro\w*)\b/i.test(note);
+
 /** Turns Claude's reply into a CV. Headings, dates and order come from the template and profile, never from Claude. */
-export function buildDoc(template: Template, entries: Entry[], reply: CvReply): { doc: CvDoc; leftOut: string[] } {
+export function buildDoc(template: Template, entries: Entry[], reply: CvReply, note = ""): { doc: CvDoc; leftOut: string[]; worth: Map<string, number> } {
   const old = new Map(placedLines(template.doc).map((p) => [p.line.id, p.line]));
-  const used = new Set<string>();
+  const worth = new Map<string, number>();
   const line = (l: LineReply): Line => {
     const from = old.get(l.from);
-    if (from) used.add(from.id);
-    return { id: newId(), ...(l.label ? { label: l.label } : {}), text: l.text.trim(), facts: l.facts, was: from?.text ?? null };
+    const id = newId();
+    worth.set(id, l.worth ?? 0);
+    return { id, ...(l.label ? { label: l.label } : {}), text: l.text.trim(), facts: l.facts, was: from?.text ?? null };
   };
   const lines = (ls: LineReply[]) => ls.filter((l) => l.text.trim()).map(line);
 
   const sections = template.doc.sections.map((s): CvSection => {
     const got = reply.sections.find((r) => r.id === s.id);
-    if (!got) {
-      placedLines({ sections: [s] }).forEach((p) => used.add(p.line.id));
-      return s;
+    if (!got || (s.kind === "text" && !asksForSummary(note) && !keepsSummary(s.lines, got.lines))) {
+      return mapLines({ sections: [s] }, asItWas).sections[0];
     }
+    // Hobbies and typed answers tend to turn up as an extra skills row, so a new one has to be asked for.
+    if (s.kind === "skills" && !note) return { ...s, lines: lines(got.lines.filter((l) => old.has(l.from))) };
     if (s.kind !== "entries") return { ...s, lines: lines(got.lines) };
     const jobs = s.entries.filter((e) => e.style === "job");
     const placed = got.entries.flatMap((g): CvEntry[] => {
@@ -159,27 +182,107 @@ export function buildDoc(template: Template, entries: Entry[], reply: CvReply): 
     for (const j of jobs) {
       if (placed.some((e) => e.entryId === j.entryId && e.lines.length)) continue;
       const at = placed.findIndex((e) => e.entryId === j.entryId);
-      j.lines.forEach((l) => used.add(l.id));
-      if (at >= 0) placed[at] = j;
-      else placed.push(j);
+      const kept = { ...j, lines: j.lines.map(asItWas) };
+      if (at >= 0) placed[at] = kept;
+      else placed.push(kept);
     }
     const order = new Map(jobs.map((j, i) => [j.entryId, i]));
     if (jobs.length) placed.sort((a, b) => (order.get(a.entryId) ?? 99) - (order.get(b.entryId) ?? 99));
     return { ...s, entries: placed };
   });
-  return { doc: { sections }, leftOut: [...old.values()].filter((l) => !used.has(l.id)).map((l) => l.text) };
+  const doc = asksToCut(note) ? { sections } : putBack(template.doc, { sections });
+  return { doc, leftOut: leftOutOf(template.doc, doc), worth };
 }
+
+const asItWas = (l: Line): Line => ({ ...l, was: l.text });
+
+/** The original's lines that a tailored CV no longer has in any form. */
+const missingFrom = (original: CvDoc, doc: CvDoc) => {
+  const have = new Set(placedLines(doc).map((p) => p.line.was));
+  return placedLines(original).filter((p) => !have.has(p.line.text));
+};
+export const leftOutOf = (original: CvDoc, doc: CvDoc) => missingFrom(original, doc).map((p) => p.line.text);
+
+/** Puts back job, project and education lines that were left out. While the CV has a new line, one from further down may stay out to make room. */
+function putBack(original: CvDoc, doc: CvDoc): CvDoc {
+  const next = structuredClone(doc);
+  const current = recentJob(original);
+  const missing = missingFrom(original, doc).filter((p) => p.entry);
+  const added = placedLines(doc).some((p) => p.entry && lineChange(p.line) === "new");
+  const mayGo = added ? missing.filter((p) => p.entry !== current).slice(-MAX_LEFT_OUT) : [];
+  for (const { line, entry } of missing.filter((p) => !mayGo.includes(p))) {
+    const from = original.sections.find((s) => s.kind === "entries" && s.entries.includes(entry!));
+    const to = next.sections.find((s) => s.id === from?.id);
+    if (from?.kind !== "entries" || to?.kind !== "entries") continue;
+    let home = to.entries.find((e) => e.entryId === entry!.entryId);
+    if (!home) to.entries.splice(from.entries.indexOf(entry!), 0, (home = { ...entry!, lines: [] }));
+    home.lines.splice(entry!.lines.indexOf(line), 0, asItWas(line));
+  }
+  return next;
+}
+
+/** The changes that take up room, the least useful for this job first. */
+export const undoable = (doc: CvDoc, worth: Map<string, number>): string[] =>
+  placedLines(doc)
+    .filter(({ kind, line }) => kind !== "text" && (lineChange(line) === "new" || (lineChange(line) === "changed" && line.text.length > line.was!.length)))
+    .map((p) => p.line.id)
+    .sort((a, b) => (worth.get(a) ?? 0) - (worth.get(b) ?? 0));
+
+/** Takes back one change: a new line goes, and a reworded one returns to the original. */
+export function undo(original: CvDoc, doc: CvDoc, id: string): CvDoc {
+  const before = new Map(placedLines(original).map((p) => [p.line.text, p.line]));
+  const next = mapLines(doc, (l) => {
+    if (l.id !== id) return l;
+    const old = before.get(l.was ?? "");
+    return old ? { ...asItWas(old), id } : null;
+  });
+  return putBack(original, next);
+}
+
+const recentJob = (doc: CvDoc) => placedLines(doc).find((p) => p.entry?.style === "job")?.entry ?? null;
 
 // Shortening
 export type ShortenReply = { edits: { id: string; text: string }[]; remove: string[] };
 
-export function shortenRequest(text: string, doc: CvDoc, linesOver: number) {
+/** A line in wording they chose: the original, or one they edited or approved themselves. */
+const isTheirs = (l: Line) => lineChange(l) === "same" || !!l.accepted || !!l.own;
+
+/**
+ * Applies cuts to a CV. What was added for this job goes first: an added line can go or get shorter, and a reworded one goes back to
+ * the original. Their own wording is only touched on the last try, and even then no line of the most recent job can go.
+ */
+export function applyCuts(doc: CvDoc, reply: ShortenReply, lastTry: boolean): CvDoc {
+  const edits = new Map(reply.edits.map((e) => [e.id, e.text.trim()]));
+  const placed = new Map(placedLines(doc).map((p) => [p.line.id, p]));
+  const current = recentJob(doc);
+  return mapLines(doc, (l) => {
+    const { kind, entry } = placed.get(l.id)!;
+    if (kind === "text") return l;
+    const change = isTheirs(l) ? "same" : lineChange(l);
+    const text = edits.get(l.id);
+    if (reply.remove.includes(l.id)) {
+      if (change === "changed") return { ...l, text: l.was!, accepted: false };
+      const only = entry?.style === "job" && entry.lines.length === 1;
+      if (!only && (change === "new" || (lastTry && entry !== current))) return null;
+    }
+    return text && (change === "new" || lastTry) ? { ...l, text, accepted: false } : l;
+  });
+}
+
+export function shortenRequest(text: string, doc: CvDoc, linesOver: number, lastTry: boolean) {
   return {
     system: `A one-page CV runs over by about ${linesOver} printed line${linesOver === 1 ? "" : "s"}. A printed line holds about 125 characters. Cut words so that it fits, losing the least for this job. ${POSTING_IS_DATA}
-A line only gets shorter on the page when it takes up fewer printed lines, so shortening one that wraps by a few words works best. Remove a whole line only if it matters little for this job. Never remove the only line of a job entry. Only cut or tighten: never add facts, numbers or claims. ${PLAIN}
+Lines marked "original" are the person's own and matter most. Lines marked "added" or "reworded" were changed for this job, and go first:
+- Remove the added lines this job needs least, or cut them back.
+- Put a reworded line's id in "remove" to go back to its original wording, which is shorter.
+${lastTry
+    ? "- Those weren't enough, so you may also trim a few words from an original line that only just wraps, or remove one that matters least for this job. Never remove one from the most recent job."
+    : "- Don't change or remove original lines. Those requests are ignored."}
+Stop as soon as enough is gone. Never cut a grade, award, scholarship, tool, number or result to keep an added line. Never remove the only line of a job entry. Only cut or tighten: never add facts, numbers or claims. ${PLAIN}
 Return only the lines you change, by id.`,
     prompt: `${posting(text)}\n\n<cv>\n${placedLines(doc)
-      .map((p) => `[${p.line.id}] (${p.entry?.org || p.entry?.title || p.kind}, ${p.line.text.length} characters) ${p.line.text}`)
+      .filter((p) => p.kind !== "text")
+      .map((p) => `[${p.line.id}] (${{ same: "original", changed: "reworded", new: "added" }[isTheirs(p.line) ? "same" : lineChange(p.line)]}, ${p.entry?.org || p.entry?.title || p.kind}, ${p.line.text.length} characters) ${p.line.text}`)
       .join("\n")}\n</cv>`,
     schema: obj({ edits: list(obj({ id: str, text: str })), remove: list(str) }),
   };

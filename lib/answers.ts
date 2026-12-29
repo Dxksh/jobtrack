@@ -21,3 +21,6 @@ export function namesAnother(text: string, companies: string[], current = ""): s
   const own = short(current).toLowerCase();
   return companies.map(short).find((c) => c.toLowerCase() !== own && mentions(text, c));
 }
+
+/** True for an answer that only says no, so there is nothing to keep as a fact. */
+export const isPlainNo = (text: string) => /^(?:no(?:pe)?(?:[, ]+(?:never|not really|sorry|i haven['’]t))?|never|not really|none|n\/?a)[.!\s]*$/i.test(text.trim());

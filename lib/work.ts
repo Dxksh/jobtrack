@@ -5,7 +5,7 @@ import * as db from "./db.ts";
 import { readLink } from "./posting.ts";
 import { buildLetterPdf, buildPdf } from "./pdf.ts";
 import {
-  buildDoc, buildParagraphs, cvRequest, fitRequest, letterRequest, prepRequest, replyRequest, shortenReplyRequest, shortenRequest, suggestRequest,
+  applyCuts, buildDoc, buildParagraphs, leftOutOf, undo, undoable, cvRequest, fitRequest, letterRequest, prepRequest, replyRequest, shortenReplyRequest, shortenRequest, suggestRequest,
   type CvReply, type FitReply, type LetterReply, type PrepNotes, type PrepReply, type ReplyReply, type ShortenReply, type SuggestReply,
 } from "./prompts.ts";
 import { refreshRegister } from "./register.ts";
@@ -54,20 +54,29 @@ async function fitToPage(posting: string, start: CvDoc) {
   let doc = start;
   let built = await buildPdf(contact, doc);
   for (let i = 0; i < SHORTEN_TRIES && built.pages > 1; i++) {
-    const { system, prompt, schema } = shortenRequest(posting, doc, built.linesOver);
-    const r = await askClaude<ShortenReply>(system, prompt, schema);
-    const edits = new Map(r.edits.map((e) => [e.id, e.text.trim()]));
-    const onlyLine = new Set(placedLines(doc).filter((p) => p.entry?.style === "job" && p.entry.lines.length === 1).map((p) => p.line.id));
-    doc = mapLines(doc, (l) => {
-      if (r.remove.includes(l.id) && !onlyLine.has(l.id)) return null;
-      const text = edits.get(l.id);
-      return text ? { ...l, text, accepted: false } : l;
-    });
+    // Their own lines are only touched when undoing what was added hasn't been enough.
+    const lastTry = i === SHORTEN_TRIES - 1;
+    const { system, prompt, schema } = shortenRequest(posting, doc, built.linesOver, lastTry);
+    doc = applyCuts(doc, await askClaude<ShortenReply>(system, prompt, schema), lastTry);
     built = await buildPdf(contact, doc);
   }
   const kept = new Set(placedLines(doc).map((p) => p.line.id));
   const cut = placedLines(start).filter((p) => p.line.was && !kept.has(p.line.id)).map((p) => p.line.was!);
   return { doc, pages: built.pages, cut };
+}
+
+/** Takes back as few changes as it can until the CV fits its page. The original fits, so this rarely needs anything more. */
+async function undoToFit(original: CvDoc, start: CvDoc, worth: Map<string, number>): Promise<CvDoc> {
+  const contact = db.contact();
+  const fits = async (doc: CvDoc) => (await buildPdf(contact, doc)).pages === 1;
+  let doc = start;
+  if (await fits(doc)) return doc;
+  for (;;) {
+    const options = undoable(doc, worth).map((id) => undo(original, doc, id));
+    if (!options.length) return doc;
+    for (const option of options) if (await fits(option)) return option;
+    doc = options[0];
+  }
 }
 
 export function writeCv(jobId: string, templateId: string, note: string) {
@@ -76,9 +85,10 @@ export function writeCv(jobId: string, templateId: string, note: string) {
     const template = db.templates().find((t) => t.id === templateId) ?? db.templates()[0];
     const entries = db.entries();
     const { system, prompt, schema } = cvRequest({ posting: job.posting, fit: job.fit, template, entries, facts: db.facts(), note });
-    const { doc, leftOut } = buildDoc(template, entries, await askClaude<CvReply>(system, prompt, schema));
-    const fitted = await fitToPage(job.posting, doc);
-    db.saveCv(jobId, { doc: fitted.doc, pages: fitted.pages, templateId: template.id, leftOut: [...leftOut, ...fitted.cut] });
+    const { doc, leftOut, worth } = buildDoc(template, entries, await askClaude<CvReply>(system, prompt, schema), note);
+    const undone = await undoToFit(template.doc, doc, worth);
+    const fitted = await fitToPage(job.posting, undone);
+    db.saveCv(jobId, { doc: fitted.doc, pages: fitted.pages, templateId: template.id, leftOut: undone === doc ? [...leftOut, ...fitted.cut] : leftOutOf(template.doc, fitted.doc) });
   });
 }
 

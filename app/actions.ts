@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { today } from "@/lib/dates";
 import * as db from "@/lib/db";
 import { makeDocument, type Document } from "@/lib/documents";
-import type { Draft } from "@/lib/answers";
+import { isPlainNo, type Draft } from "@/lib/answers";
 import { asLink } from "@/lib/posting";
 import { refreshRegister, register } from "@/lib/register";
 import { reveal, saveFolder, saveNew } from "@/lib/save";
@@ -119,6 +119,7 @@ export async function answerQuestion(id: string, form: FormData) {
   const answer = field(form, "answer");
   const entryId = field(form, "entryId");
   if (!answer || !db.entries().some((e) => e.id === entryId)) return;
+  if (isPlainNo(answer)) return declineQuestion(id);
   db.addFact(entryId, answer);
   db.closeQuestion(id, "saved");
   refresh();
@@ -298,7 +299,7 @@ export async function shorten(id: string) {
 
 export async function editLine(jobId: string, lineId: string, text: string) {
   if (!text.trim()) return;
-  await changeLine(jobId, lineId, (l) => ({ ...l, text: text.trim(), accepted: false }));
+  await changeLine(jobId, lineId, (l) => ({ ...l, text: text.trim(), accepted: false, own: true }));
   refresh();
 }
 
