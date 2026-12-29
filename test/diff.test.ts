@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { changeSummary, compareWords, lineChange } from "../lib/diff.ts";
+import { changeSummary, compareItems, compareWords, lineChange } from "../lib/diff.ts";
 
 const marked = (pieces: { text: string; changed: boolean }[]) => pieces.filter((p) => p.changed).map((p) => p.text);
 const line = (text: string, was?: string | null) => ({ id: text, text, facts: [], was });
@@ -29,4 +29,11 @@ test("the summary counts new, changed and unchanged lines", () => {
   assert.equal(s.count + s.rest, "2 lines changed and 1 new, compared with your Data CV. The other line is the same.");
   assert.equal(changeSummary([line("a", null)], "Data").count, "1 new line");
   assert.equal(changeSummary([line("a", "a")], "Data").rest, "Every line is the same as on your Data CV.");
+});
+
+test("a row of skills in a new order marks only what moved", () => {
+  const { after } = compareItems(["Python", "TypeScript", "C#", "SQL", "Java"], ["Python", "SQL", "TypeScript", "C#", "Java"]);
+  assert.deepEqual(after, [{ text: "Python,", changed: false }, { text: "SQL,", changed: true }, { text: "TypeScript, C#, Java", changed: false }]);
+  assert.deepEqual(compareItems(["A", "B"], ["A", "C", "B"]).after.map((p) => p.changed), [false, true, false]);
+  assert.deepEqual(compareItems(["A", "B"], ["A", "B"]).after, [{ text: "A, B", changed: false }]);
 });

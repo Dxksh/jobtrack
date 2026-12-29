@@ -42,6 +42,20 @@ export function compareWords(before: string, after: string): { before: Piece[]; 
   return { before: join(old), after: join(now) };
 }
 
+/** Compares two lists item by item, such as a row of skills in a new order. The fewest items that explain the move are marked. */
+export function compareItems(before: string[], after: string[]): { before: Piece[]; after: Piece[] } {
+  // stay[j]: the longest run of items ending at after[j] that kept their order.
+  const at = after.map((s) => before.indexOf(s));
+  const stay = at.map(() => 1);
+  const from = at.map(() => -1);
+  at.forEach((x, j) => at.slice(0, j).forEach((y, i) => { if (y >= 0 && y < x && stay[i] + 1 > stay[j]) [stay[j], from[j]] = [stay[i] + 1, i]; }));
+  const still = new Set<string>();
+  const ends = stay.map((n, j) => (at[j] < 0 ? 0 : n));
+  for (let j = ends.indexOf(Math.max(0, ...ends)); j >= 0; j = from[j]) if (at[j] >= 0) still.add(after[j]);
+  const mark = (items: string[]) => join(items.map((s, i) => [i < items.length - 1 ? `${s},` : s, !still.has(s)]));
+  return { before: mark(before), after: mark(after) };
+}
+
 /** How a CV line differs from the CV it started from. */
 export const lineChange = (l: Line): "new" | "changed" | "same" =>
   l.was === null || l.was === undefined ? "new" : l.was === l.text ? "same" : "changed";

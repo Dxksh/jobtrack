@@ -36,6 +36,16 @@ export function namesIn(text: string): string[] {
   return names;
 }
 
+/** Numbers and names in the old wording that the new one no longer has. */
+export function lostFrom(before: string, after: string): string[] {
+  const numbers = numbersIn(after);
+  const words = new Set(after.split(/[\s/()-]+/).map(nameKey));
+  return [
+    ...[...numbersIn(before)].filter(([value]) => !numbers.has(value)).map(([, shown]) => shown),
+    ...namesIn(before).filter((n) => !words.has(nameKey(n)) && !n.split("-").every((p) => words.has(nameKey(p)))),
+  ];
+}
+
 const quoted = (items: string[]) => items.map((i) => `“${i}”`).join(", ");
 
 /** Numbers and names in a claim that its source doesn't have. Names may also come from `allowed`. */
@@ -67,7 +77,8 @@ export function problemsWith(
   if (known.length === 0) return problems;
 
   const claim = kind === "entries" && line.label ? `${line.label} . ${line.text}` : line.text;
-  const source = known.map((f) => f.text).join(" . ") + (entry ? ` . ${entry.title} . ${entry.org} . ${entry.dates}` : "");
+  // What the line said on their own CV is theirs, so only what has been added since needs a fact.
+  const source = [...known.map((f) => f.text), line.was ?? ""].join(" . ") + (entry ? ` . ${entry.title} . ${entry.org} . ${entry.dates}` : "");
   return [...problems, ...unsupported(claim, source, allowed, "the facts behind this line")];
 }
 

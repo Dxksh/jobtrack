@@ -12,7 +12,7 @@ import { reveal, saveFolder, saveNew } from "@/lib/save";
 import { splitQuestions } from "@/lib/prep";
 import type { Sponsor } from "@/lib/sponsors";
 import { KINDS, STAGES, type Kind, type Stage } from "@/lib/types";
-import { changeLetter, changeLine, changeParagraph, checkFit, draftPreps, shortenCv, shortenReply, suggestPreps, writeCv, writeLetter, writeReply } from "@/lib/work";
+import { changeLetter, changeLine, changeParagraph, checkFit, draftPreps, shortenCv, shortenReply, suggestPreps, tickChanges, writeCv, writeLetter, writeReply } from "@/lib/work";
 
 const field = (form: FormData, name: string) => String(form.get(name) ?? "").trim();
 const refresh = () => revalidatePath("/", "layout");
@@ -299,17 +299,27 @@ export async function shorten(id: string) {
 
 export async function editLine(jobId: string, lineId: string, text: string) {
   if (!text.trim()) return;
-  await changeLine(jobId, lineId, (l) => ({ ...l, text: text.trim(), accepted: false, own: true }));
+  await changeLine(jobId, lineId, { text: text.trim() });
   refresh();
 }
 
 export async function acceptLine(jobId: string, lineId: string) {
-  await changeLine(jobId, lineId, (l) => ({ ...l, accepted: true }));
+  await changeLine(jobId, lineId, { accepted: true });
   refresh();
 }
 
 export async function removeLine(jobId: string, lineId: string) {
-  await changeLine(jobId, lineId, () => null);
+  await changeLine(jobId, lineId, { removed: true });
+  refresh();
+}
+
+export async function putLineBack(jobId: string, lineId: string) {
+  await changeLine(jobId, lineId, null);
+  refresh();
+}
+
+export async function tick(jobId: string, changeIds: string[], useSuggested: string[] = []) {
+  await tickChanges(jobId, changeIds, useSuggested);
   refresh();
 }
 

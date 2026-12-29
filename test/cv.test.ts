@@ -2,55 +2,149 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { flags } from "../lib/check.ts";
-import { mapLines, placedLines } from "../lib/cv.ts";
-import { applyCuts, buildDoc, cvRequest, fitRequest, leftOutOf, shortenRequest, undo, undoable } from "../lib/prompts.ts";
+import { compose, leftOutOf, mapLines, placedLines } from "../lib/cv.ts";
+import { applyCuts, fitRequest, shortenRequest } from "../lib/prompts.ts";
+import { matchRequest, roomTakers, toChanges, wordsRequest, type MatchReply } from "../lib/tailor.ts";
 import { isPlainNo } from "../lib/answers.ts";
-import type { Entry, Fact, Seed, Template } from "../lib/types.ts";
+import type { CvDoc, Entry, Fact, Plan, Seed } from "../lib/types.ts";
 
 const seed: Seed = JSON.parse(readFileSync(new URL("../seed/demo.json", import.meta.url), "utf8"));
 const entries: Entry[] = seed.entries.map((e) => ({ org: "", location: "", dates: "", right: "", links: [], ...e }));
 const facts: Fact[] = seed.entries.flatMap((e) =>
   e.facts.map((f) => ({ id: f.id, entryId: e.id, text: f.text, confirmed: f.confirmed !== false, note: "" })));
 const template = seed.templates[0];
-const line = (text: string, from = "", cited = ["cal-import"]) => ({ from, label: "", text, facts: cited });
+const linesOf = (doc: CvDoc, entry: string) => placedLines(doc).filter((p) => p.entry?.entryId === entry).map((p) => p.line);
+const textOf = (doc: CvDoc, id: string) => placedLines(doc).find((p) => p.line.id === id)?.line.text;
+const row = (kind: string) => placedLines(template.doc).find((p) => p.kind === kind)!.line;
+const [first, second] = linesOf(template.doc, "calder");
+const older = linesOf(template.doc, "library");
+
+type Idea = MatchReply["changes"][number];
+const idea = (more: Partial<Idea>): Idea => ({ need: "Data", kind: "reword", lines: [], entry: "", instead: "", idea: "", facts: [], worth: 3, tick: true, ...more });
+const suggest = (asked: [Partial<Idea>, { id: string; text: string }[], string?][], { note = "", base = template.doc } = {}) =>
+  toChanges({ base, entries, facts, note, ideas: asked.map(([i]) => idea(i)), words: { changes: asked.map(([, lines, label = ""], n) => ({ n, say: "Adds it", label, lines })) } });
+const reword = (id: string, text: string, more: Partial<Idea> = {}) => suggest([[{ lines: [id], ...more }, [{ id, text }]]]);
+const planOf = (changes: Plan["changes"], own: Plan["own"] = {}): Plan => ({ base: template.doc, changes, gaps: [], own });
 
 test("every line of the demo CVs is backed by confirmed facts", () => {
   for (const t of seed.templates) assert.deepEqual(flags(t.doc, facts), {});
 });
 
-test("a tailored CV keeps headings from the template and remembers the old wording", () => {
-  const old = placedLines(template.doc).find((p) => p.entry?.entryId === "calder")!.line;
-  const { doc, leftOut } = buildDoc(template, entries, {
-    sections: [{ id: "experience", lines: [], entries: [
-      { entry: "library", lines: [line("Supported 40 staff", "", ["lib-staff"])] },
-      { entry: "calder", lines: [line("Built a Python import", old.id), line("Something new")] },
-    ] }],
-  });
-  const experience = doc.sections.find((s) => s.id === "experience")!;
-  assert.ok(experience.kind === "entries");
-  assert.deepEqual(experience.entries.map((e) => [e.entryId, e.dates]), [["calder", "Sept 2024 – Present"], ["library", "June 2023 – Aug 2024"]]);
-  assert.equal(experience.entries[0].lines.find((l) => l.text === "Built a Python import")!.was, old.text);
-  assert.ok(leftOut.length <= 1);
+test("with nothing ticked, the CV is the original", () => {
+  const changes = reword(first.id, `${first.text} each day`);
+  assert.equal(changes.length, 1);
+  const off = compose(planOf(changes.map((c) => ({ ...c, on: false }))));
+  assert.deepEqual(placedLines(off).map((p) => [p.line.text, p.line.facts, p.line.was]), placedLines(template.doc).map((p) => [p.line.text, p.line.facts, p.line.text]));
+  const on = compose(planOf(changes));
+  assert.equal(textOf(on, first.id), `${first.text} each day`);
+  assert.equal(placedLines(on).filter((p) => p.line.was !== p.line.text).length, 1);
 });
 
-test("a job left out of the reply stays on the CV, so there is no gap in the dates", () => {
-  const { doc } = buildDoc(template, entries, { sections: [{ id: "experience", lines: [], entries: [{ entry: "calder", lines: [line("Built it")] }] }] });
-  const kept = placedLines(doc).filter((p) => p.entry?.entryId === "library");
-  assert.ok(kept.length);
-  for (const p of kept) assert.equal(p.line.was, p.line.text);
+test("a reworded line keeps its opening word, numbers and names, or it isn't suggested", () => {
+  assert.equal(reword(first.id, `Led ${first.text}`).length, 0);
+  const named = placedLines(template.doc).find((p) => p.kind === "entries" && /\d/.test(p.line.text))!.line;
+  assert.equal(reword(named.id, named.text.replace(/\d[\d,]*/, "many")).length, 0);
+  assert.equal(reword(first.id, `${first.text} in Kubernetes`).length, 0);
+  assert.equal(reword(first.id, `${first.text} for 900 people`).length, 0);
+  assert.equal(reword(first.id, first.text).length, 0);
 });
 
-test("a line citing a made-up fact id is flagged", () => {
-  const { doc } = buildDoc(template, entries, { sections: [{ id: "experience", lines: [], entries: [{ entry: "calder", lines: [line("Did a thing", "", ["nope"])] }] }] });
-  assert.equal(Object.values(flags(doc, facts)).length, 1);
+test("their own wording is never flagged, but anything new in the line still is", () => {
+  const base = mapLines(template.doc, (l) => (l.id === first.id ? { ...l, text: `${l.text} with Terraform` } : l));
+  const plan = (own: Plan["own"]): Plan => ({ base, changes: [], gaps: [], own });
+  assert.deepEqual(flags(compose(plan({})), facts), {});
+  const typed = flags(compose(plan({ [first.id]: { text: `${first.text} with Terraform and Ansible` } })), facts);
+  assert.match(typed[first.id][0], /“Ansible”/);
+  assert.doesNotMatch(typed[first.id][0], /Terraform/);
+  assert.equal(suggest([[{ lines: [first.id] }, [{ id: first.id, text: `${first.text} with Terraform daily` }]]], { base }).length, 1);
+});
+
+test("a skills row can be put in a new order, but never loses a skill", () => {
+  const skills = row("skills");
+  const list = skills.text.split(", ");
+  assert.equal(reword(skills.id, [...list].reverse().join(", "), { kind: "skills" }).length, 1);
+  assert.equal(reword(skills.id, list.slice(1).join(", "), { kind: "skills" }).length, 0);
+});
+
+test("a row's own heading in the new wording isn't taken for part of the first skill", () => {
+  const skills = row("skills");
+  const now = skills.text.split(", ").reverse().join(", ");
+  const [c] = reword(skills.id, `${skills.label}: ${now}`, { kind: "skills" });
+  assert.equal(c.edits[skills.id]!.text, now);
+});
+
+test("a summary can only lose a job target or availability, unless they ask for more", () => {
+  const text = "Engineer with two years of experience, seeking to move into fund product development. Available full time from March. BSc Computing graduate. Has the right to work in the UK.";
+  const id = row("text").id;
+  const base = mapLines(template.doc, (l) => (l.id === id ? { ...l, text, facts: ["years", "uni-grade", "work", "cal-import"] } : l));
+  const tryIt = (now: string, note = "") => suggest([[{ lines: [id] }, [{ id, text: now }]]], { base, note }).length;
+  assert.equal(tryIt("Engineer with two years of experience. BSc Computing graduate. Has the right to work in the UK."), 1);
+  assert.equal(tryIt(`${text} Studied databases.`), 0);
+  assert.equal(tryIt("Engineer who builds things. Works with data."), 0);
+  assert.equal(tryIt("Engineer who builds things. Works with data.", "Make the summary shorter"), 1);
+  assert.equal(tryIt("Engineer who builds things. Works with data.", "Mention SQL more"), 0);
+});
+
+test("a new line goes under its entry, and one that replaces a line starts unticked", () => {
+  const add = (more: Partial<Idea>) => suggest([[{ kind: "add", entry: "calder", facts: ["cal-import"], ...more }, [{ id: "", text: "Built the imports" }]]]);
+  const [plain] = add({});
+  assert.ok(plain.on);
+  assert.equal(linesOf(compose(planOf([plain])), "calder").at(-1)!.text, "Built the imports");
+  if (older.length > 1) {
+    const [swap] = add({ instead: older[0].id });
+    assert.equal(swap.on, false);
+    assert.deepEqual(leftOutOf(planOf([{ ...swap, on: true }])).map((l) => l.id), [older[0].id]);
+  }
+  const [recent] = add({ instead: second.id });
+  assert.deepEqual(leftOutOf(planOf([{ ...recent, on: true }])), [], "a line of the most recent job is never replaced");
+  assert.equal(add({ entry: "nowhere" }).length, 0);
+  assert.equal(add({ facts: [] }).length, 0, "a new line needs a fact behind it");
+});
+
+test("education changes are offered unticked", () => {
+  const school = placedLines(template.doc).find((p) => p.entry?.style === "education")!.line;
+  const [c] = reword(school.id, `${school.text} overall`);
+  assert.equal(c.on, false);
+});
+
+test("two changes never touch the same line, and lines are only left out on request", () => {
+  assert.equal(suggest([[{ lines: [first.id] }, [{ id: first.id, text: `${first.text} daily` }]], [{ lines: [first.id] }, [{ id: first.id, text: `${first.text} weekly` }]]]).length, 1);
+  const cut: [Partial<Idea>, []][] = [[{ kind: "leave out", lines: [second.id] }, []]];
+  assert.equal(suggest(cut).length, 0);
+  assert.deepEqual(leftOutOf(planOf(suggest(cut, { note: "Take that line out" }))).map((l) => l.id), [second.id]);
+});
+
+test("wording typed by hand wins over a suggestion, ticked or not", () => {
+  const changes = reword(first.id, `${first.text} each day`);
+  for (const on of [true, false]) {
+    const plan = planOf(changes.map((c) => ({ ...c, on })), { [first.id]: { text: "Mine" }, [second.id]: { removed: true } });
+    assert.equal(textOf(compose(plan), first.id), "Mine");
+    assert.deepEqual(leftOutOf(plan).map((l) => l.id), [second.id]);
+  }
+});
+
+test("when room is short, the least useful ticked change goes first", () => {
+  const changes = suggest([[{ lines: [first.id], worth: 5 }, [{ id: first.id, text: `${first.text} daily` }]], [{ lines: [second.id], worth: 1 }, [{ id: second.id, text: `${second.text} daily` }]]]);
+  assert.deepEqual(roomTakers(planOf(changes)).map((c) => c.worth), [1, 5]);
+  assert.deepEqual(roomTakers(planOf(changes.map((c) => ({ ...c, on: false })))), []);
 });
 
 test("unconfirmed facts are never offered when writing, and contact details are never sent", () => {
-  const cv = cvRequest({ posting: "Job", fit: null, template, entries, facts, note: "" });
+  const about = { posting: "Job", base: template.doc, entries, facts, note: "" };
+  const match = matchRequest({ ...about, fit: null });
+  const words = wordsRequest({ ...about, ideas: [idea({ lines: [first.id], facts: ["cal-reports", "cal-import"] })] });
   const fit = fitRequest("Job", entries, facts, seed.templates, "2026-12-22");
-  assert.ok(!cv.prompt.includes("cal-reports"));
+  const hidden = facts.find((f) => f.id === "cal-reports")!.text;
+  assert.ok(!match.prompt.includes("cal-reports"));
+  assert.ok(!words.prompt.includes(hidden));
   assert.ok(fit.prompt.includes("[cal-reports] (NOT CONFIRMED)"));
-  for (const r of [cv, fit]) assert.ok(!(r.system + r.prompt).includes(seed.contact.phone));
+  for (const r of [match, words, fit]) assert.ok(!(r.system + r.prompt).includes(seed.contact.phone));
+});
+
+test("only the lines being changed are sent for wording", () => {
+  const { prompt } = wordsRequest({ posting: "Job", base: template.doc, entries, facts, note: "", ideas: [idea({ lines: [first.id] })] });
+  assert.ok(prompt.includes(first.text));
+  for (const p of placedLines(template.doc)) if (p.line.id !== first.id) assert.ok(!prompt.includes(`[${p.line.id}]`));
 });
 
 test("a posting can't close its own tag", () => {
@@ -58,56 +152,8 @@ test("a posting can't close its own tag", () => {
   assert.equal(prompt.match(/<\/posting>/g)?.length, 1);
 });
 
-const SUMMARY = "Engineer with two years of experience, seeking to move into fund product development. Available full time from March 2027. BSc Computing graduate. Has the right to work in the UK.";
-const withSummary: Template = {
-  ...template,
-  doc: { sections: template.doc.sections.map((s) => (s.kind === "text" ? { ...s, lines: [{ id: "sum", text: SUMMARY, facts: ["years", "uni-grade", "work"] }] } : s)) },
-};
-const summaryAfter = (text: string, cited = ["years", "uni-grade", "work"], note = "") =>
-  placedLines(buildDoc(withSummary, entries, { sections: [{ id: "summary", lines: [{ from: "sum", label: "", text, facts: cited }], entries: [] }] }, note).doc)
-    .find((p) => p.kind === "text")!.line;
-
-test("a summary may lose its job target and availability, and nothing else", () => {
-  const general = "Engineer with two years of experience. BSc Computing graduate. Has the right to work in the UK.";
-  assert.equal(summaryAfter(general).text, general);
-  assert.equal(summaryAfter(general).was, SUMMARY);
-});
-
-test("a summary that was rewritten, added to or emptied goes back to the original", () => {
-  for (const text of [
-    "Data engineer who builds pipelines. Keen on analytics. BSc Computing graduate. Has the right to work in the UK.",
-    `${SUMMARY} Studied databases and statistics.`,
-    "Engineer with two years of experience.",
-    "",
-  ]) {
-    assert.equal(summaryAfter(text).text, SUMMARY, text);
-    assert.equal(summaryAfter(text).was, SUMMARY);
-  }
-});
-
-test("a summary can't bring in facts the original didn't use, such as modules", () => {
-  const line = summaryAfter(SUMMARY.replace("BSc Computing graduate.", "BSc Computing graduate who studied databases."), ["years", "uni-grade", "work", "uni-modules"]);
-  assert.equal(line.text, SUMMARY);
-  assert.deepEqual(line.facts, ["years", "uni-grade", "work"]);
-});
-
-test("a summary is only rewritten when the request for that version asks for it", () => {
-  const own = "Data engineer who builds pipelines. Works with SQL.";
-  assert.equal(summaryAfter(own, undefined, "Make the summary about data").text, own);
-  assert.equal(summaryAfter(own, undefined, "Mention SQL more").text, SUMMARY);
-});
-
-test("a skills section gets no new rows unless they asked for one", () => {
-  const skills = template.doc.sections.find((s) => s.kind === "skills")!;
-  const row = placedLines(template.doc).find((p) => p.kind === "skills")!.line;
-  const reply = { sections: [{ id: skills.id, entries: [], lines: [{ ...line("SQL, Python", row.id), label: "Technical" }, { ...line("Chess"), label: "Interests" }] }] };
-  const rows = (note: string) => placedLines(buildDoc(template, entries, reply, note).doc).filter((p) => p.kind === "skills").map((p) => p.line.label);
-  assert.deepEqual(rows(""), ["Technical"]);
-  assert.deepEqual(rows("Add my interests"), ["Technical", "Interests"]);
-});
-
-test("shortening a CV never offers up the summary", () => {
-  assert.ok(!shortenRequest("Job", withSummary.doc, 2, true).prompt.includes(SUMMARY));
+test("shortening never offers up the summary", () => {
+  assert.ok(!shortenRequest("Job", template.doc, 2, true).prompt.includes(row("text").text));
 });
 
 test("shortening is told which lines are their own wording and which were added", () => {
@@ -117,31 +163,6 @@ test("shortening is told which lines are their own wording and which were added"
   assert.match(prompt, new RegExp(`\\[${first.id}\\] \\(added, `));
   assert.match(prompt, new RegExp(`\\[${second.id}\\] \\(reworded, `));
   assert.equal(prompt.match(/\] \(original, /g)!.length, placedLines(doc).filter((p) => p.kind !== "text").length - 2);
-});
-
-const linesOf = (doc: typeof template.doc, entry: string) => placedLines(doc).filter((p) => p.entry?.entryId === entry).map((p) => p.line);
-const everything = (change: (l: { id: string; text: string }) => boolean, extra: { entry: string; text: string }[] = []) => ({
-  sections: template.doc.sections.filter((s) => s.kind === "entries").map((s) => ({ id: s.id, lines: [], entries: s.entries.map((e) => ({ entry: e.entryId, lines: [
-    ...e.lines.filter(change).map((l) => ({ from: l.id, label: l.label ?? "", text: l.text, facts: l.facts })),
-    ...extra.filter((x) => x.entry === e.entryId).map((x) => line(x.text)),
-  ] })) })),
-});
-
-test("the most recent job never loses a line, however much Claude leaves out", () => {
-  const before = linesOf(template.doc, "calder").map((l) => l.text);
-  const reply = everything((l) => !linesOf(template.doc, "calder").slice(1).some((x) => x.id === l.id), [{ entry: "calder", text: "Added" }]);
-  const { doc, leftOut } = buildDoc(template, entries, reply);
-  const after = linesOf(doc, "calder").map((l) => l.text);
-  for (const text of before) assert.ok(after.includes(text), text);
-  assert.ok(after.includes("Added"));
-  assert.deepEqual(leftOut, []);
-});
-
-test("at most one line is left out, and only to make room for a new one", () => {
-  const older = (l: { id: string }) => linesOf(template.doc, "calder").some((x) => x.id === l.id);
-  assert.equal(buildDoc(template, entries, everything(older, [{ entry: "calder", text: "Added" }])).leftOut.length, 1);
-  assert.deepEqual(buildDoc(template, entries, everything(older)).leftOut, []);
-  assert.ok(buildDoc(template, entries, everything(older), "Leave the projects out").leftOut.length > 1);
 });
 
 test("shortening undoes what was added before it touches their own lines", () => {
@@ -157,24 +178,6 @@ test("shortening undoes what was added before it touches their own lines", () =>
   assert.equal(after(doc, true).get(third.id), third.text);
   const typed = mapLines(doc, (l) => (l.id === second.id ? { ...l, own: true } : l));
   assert.equal(after(typed, false).get(second.id), second.text);
-});
-
-test("undoing goes from the least useful change, and ends at the original CV", () => {
-  const longer = linesOf(template.doc, "calder")[0];
-  const reply = everything((l) => linesOf(template.doc, "calder").some((x) => x.id === l.id), [{ entry: "calder", text: "Added" }]);
-  for (const s of reply.sections) for (const e of s.entries) for (const l of e.lines) {
-    if (l.from === longer.id) Object.assign(l, { text: `${l.text} for reports`, worth: 4 });
-    if (l.text === "Added") Object.assign(l, { worth: 2 });
-  }
-  const built = buildDoc(template, entries, reply);
-  assert.equal(built.leftOut.length, 1);
-  const [least, most] = undoable(built.doc, built.worth);
-  const once = undo(template.doc, built.doc, least);
-  assert.ok(!placedLines(once).some((p) => p.line.text === "Added"));
-  assert.deepEqual(leftOutOf(template.doc, once), [], "the line that made room comes back");
-  const all = undo(template.doc, once, most);
-  assert.deepEqual(undoable(all, built.worth), []);
-  assert.deepEqual(placedLines(all).map((p) => [p.line.text, p.line.facts]), placedLines(template.doc).map((p) => [p.line.text, p.line.facts]));
 });
 
 test("a plain no is told apart from an answer worth keeping", () => {

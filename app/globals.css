@@ -195,6 +195,16 @@ summary::-webkit-details-marker { display: none; }
 .evidence li.bad { border-color: var(--flag); color: inherit; }
 .card .tick { display: flex; align-items: center; gap: 9px; min-height: 32px; width: fit-content; cursor: pointer; }
 .tick input { width: 18px; height: 18px; margin: 0; accent-color: var(--blue); }
+.line.pointed { background: var(--wash); }
+.picks li { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 2px 12px; padding: 14px 0; border-top: 1px solid var(--line); }
+.picks li:first-child { border: 0; padding-top: 2px; }
+.picks li:last-child { padding-bottom: 0; }
+.picks input { width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--blue); }
+.card .picks label { display: block; font-weight: 600; cursor: pointer; }
+.picks li > div { grid-column: 2; font-size: 15px; line-height: 1.4; }
+.picks li:hover p:first-child { text-decoration: underline; text-decoration-color: #8cc9ab; text-underline-offset: 3px; }
+.gaps { display: grid; gap: 8px; }
+.gaps .text { min-height: 0; padding: 0; }
 .old { color: var(--soft); }
 .old del { color: var(--flag); }
 .rewrite { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }

@@ -1,16 +1,17 @@
 import { askClaude } from "./claude.ts";
-import { mapLines, placedLines } from "./cv.ts";
+import { compose, leftOutOf, mapLines, placedLines } from "./cv.ts";
 import { today } from "./dates.ts";
 import * as db from "./db.ts";
 import { readLink } from "./posting.ts";
 import { buildLetterPdf, buildPdf } from "./pdf.ts";
 import {
-  applyCuts, buildDoc, buildParagraphs, leftOutOf, undo, undoable, cvRequest, fitRequest, letterRequest, prepRequest, replyRequest, shortenReplyRequest, shortenRequest, suggestRequest,
-  type CvReply, type FitReply, type LetterReply, type PrepNotes, type PrepReply, type ReplyReply, type ShortenReply, type SuggestReply,
+  applyCuts, buildParagraphs, fitRequest, letterRequest, prepRequest, replyRequest, shortenReplyRequest, shortenRequest, suggestRequest,
+  type FitReply, type LetterReply, type PrepNotes, type PrepReply, type ReplyReply, type ShortenReply, type SuggestReply,
 } from "./prompts.ts";
 import { refreshRegister } from "./register.ts";
 import { lengthOf, overBy } from "./replies.ts";
-import type { CvDoc, Job, Letter, Paragraph, Prep, Reply } from "./types.ts";
+import { matchRequest, roomTakers, toChanges, wordsRequest, type MatchReply, type WordsReply } from "./tailor.ts";
+import type { Change, Cv, CvDoc, Job, Letter, OwnEdit, Paragraph, Plan, Prep, Reply } from "./types.ts";
 
 const SHORTEN_TRIES = 3;
 /** Words to ask for in a letter. The second is only used if the first runs over a page. */
@@ -65,31 +66,52 @@ async function fitToPage(posting: string, start: CvDoc) {
   return { doc, pages: built.pages, cut };
 }
 
-/** Takes back as few changes as it can until the CV fits its page. The original fits, so this rarely needs anything more. */
-async function undoToFit(original: CvDoc, start: CvDoc, worth: Map<string, number>): Promise<CvDoc> {
+const cvFrom = (plan: Plan) => ({ plan, doc: compose(plan), leftOut: leftOutOf(plan).map((l) => l.text) });
+const withTicks = (plan: Plan, on: (c: Change) => boolean): Plan => ({ ...plan, changes: plan.changes.map((c) => ({ ...c, on: on(c) })) });
+
+/** Unticks as little as it can until the CV fits its page. With nothing ticked it is the original, which fits. */
+async function untickToFit(start: Plan): Promise<{ plan: Plan; pages: number }> {
   const contact = db.contact();
-  const fits = async (doc: CvDoc) => (await buildPdf(contact, doc)).pages === 1;
-  let doc = start;
-  if (await fits(doc)) return doc;
-  for (;;) {
-    const options = undoable(doc, worth).map((id) => undo(original, doc, id));
-    if (!options.length) return doc;
-    for (const option of options) if (await fits(option)) return option;
-    doc = options[0];
+  const pagesOf = async (plan: Plan) => (await buildPdf(contact, compose(plan))).pages;
+  let plan = start;
+  let pages = await pagesOf(plan);
+  while (pages > 1) {
+    const options = roomTakers(plan).map((off) => withTicks(plan, (c) => c.on && c.id !== off.id));
+    if (!options.length) break;
+    for (const option of options) if ((await pagesOf(option)) === 1) return { plan: option, pages: 1 };
+    plan = options[0];
+    pages = await pagesOf(plan);
   }
+  return { plan, pages };
 }
 
 export function writeCv(jobId: string, templateId: string, note: string) {
   inBackground(jobId, "cv", async () => {
     const job = db.job(jobId)!;
     const template = db.templates().find((t) => t.id === templateId) ?? db.templates()[0];
-    const entries = db.entries();
-    const { system, prompt, schema } = cvRequest({ posting: job.posting, fit: job.fit, template, entries, facts: db.facts(), note });
-    const { doc, leftOut, worth } = buildDoc(template, entries, await askClaude<CvReply>(system, prompt, schema), note);
-    const undone = await undoToFit(template.doc, doc, worth);
-    const fitted = await fitToPage(job.posting, undone);
-    db.saveCv(jobId, { doc: fitted.doc, pages: fitted.pages, templateId: template.id, leftOut: undone === doc ? [...leftOut, ...fitted.cut] : leftOutOf(template.doc, fitted.doc) });
+    const about = { posting: job.posting, base: template.doc, entries: db.entries(), facts: db.facts(), note };
+    const match = matchRequest({ ...about, fit: job.fit });
+    const { changes: ideas, gaps } = await askClaude<MatchReply>(match.system, match.prompt, match.schema);
+    const words = wordsRequest({ ...about, ideas });
+    const reply = ideas.length ? await askClaude<WordsReply>(words.system, words.prompt, words.schema) : { changes: [] };
+    const fitted = await untickToFit({ base: template.doc, changes: toChanges({ ...about, ideas, words: reply }), gaps, own: {} });
+    const plan = { ...fitted.plan, changes: fitted.plan.changes.toSorted((a, b) => Number(b.on) - Number(a.on)) };
+    db.saveCv(jobId, { ...cvFrom(plan), pages: fitted.pages, templateId: template.id });
   });
+}
+
+async function savePlan(jobId: string, cv: Cv, plan: Plan) {
+  const made = cvFrom(plan);
+  const { pages } = await buildPdf(db.contact(), made.doc);
+  db.saveCv(jobId, { ...made, pages, templateId: cv.templateId });
+}
+
+/** Ticks exactly these changes. A line edited by hand keeps its wording unless it is in `useSuggested`. */
+export async function tickChanges(jobId: string, ids: string[], useSuggested: string[] = []) {
+  const cv = db.cv(jobId);
+  if (!cv?.plan) return;
+  const own = Object.fromEntries(Object.entries(cv.plan.own).filter(([id]) => !useSuggested.includes(id)));
+  await savePlan(jobId, cv, withTicks({ ...cv.plan, own }, (c) => ids.includes(c.id)));
 }
 
 export function shortenCv(jobId: string) {
@@ -100,11 +122,18 @@ export function shortenCv(jobId: string) {
   });
 }
 
-/** Applies his own edit to one line, then recounts the pages. */
-export async function changeLine(jobId: string, lineId: string, change: Parameters<typeof mapLines>[1]) {
+/** Changes one line by hand, then recounts the pages. Null undoes whatever was done to it. */
+export async function changeLine(jobId: string, lineId: string, change: OwnEdit | null) {
   const cv = db.cv(jobId);
   if (!cv) return;
-  const doc = mapLines(cv.doc, (l) => (l.id === lineId ? change(l) : l));
+  if (cv.plan) {
+    const { [lineId]: before, ...rest } = cv.plan.own;
+    const added = change?.removed && cv.plan.changes.find((c) => c.add?.line.id === lineId);
+    if (added) return savePlan(jobId, cv, withTicks({ ...cv.plan, own: rest }, (c) => c.on && c !== added));
+    return savePlan(jobId, cv, { ...cv.plan, own: change ? { ...rest, [lineId]: { ...before, accepted: undefined, ...change } } : rest });
+  }
+  const doc = mapLines(cv.doc, (l) => (l.id !== lineId ? l : change?.removed ? null
+    : { ...l, ...(change?.text ? { text: change.text, own: true } : {}), accepted: !!change?.accepted }));
   const { pages } = await buildPdf(db.contact(), doc);
   db.saveCv(jobId, { ...cv, doc, pages });
 }

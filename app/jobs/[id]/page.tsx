@@ -82,10 +82,11 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
       )}
 
       {tab === "cv" && (
-        job.busy === "cv" ? <Working title="Writing your CV" detail="Claude writes it, then the app makes the PDF and trims it to one page. This can take a couple of minutes." />
+        job.busy === "cv" ? <Working title="Writing your CV" detail="Claude matches the job to your CV, then words a few changes for you to choose from. This can take a minute." />
         : cv ? (
           <CvEditor
             jobId={job.id} cv={cv} flags={flagged} facts={facts} contact={db.contact()} templates={templates} folder={folder}
+            openQuestions={questions.filter((q) => q.status === "open").length}
           />
         ) : (
           <section className="card narrow">

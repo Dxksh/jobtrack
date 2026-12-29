@@ -23,7 +23,7 @@ create table if not exists questions (id text primary key, position integer not 
   job_id text not null references jobs(id) on delete cascade,
   text text not null, hint text not null, entry_id text not null, status text not null);
 create table if not exists cvs (job_id text primary key references jobs(id) on delete cascade, template_id text not null,
-  doc text not null, pages integer not null, left_out text not null, updated_at text not null);
+  doc text not null, pages integer not null, left_out text not null, updated_at text not null, plan text not null default '');
 create table if not exists visa_choices (job_id text primary key references jobs(id) on delete cascade, choice text not null);
 create table if not exists letters (job_id text primary key references jobs(id) on delete cascade, letter text not null);
 create table if not exists replies (id text primary key, position integer not null,
@@ -44,6 +44,7 @@ function open(): DatabaseSync {
   const columns = db.prepare("pragma table_info(jobs)").all().map((c) => c.name);
   for (const c of ["assess_by", "assessed_on"])
     if (!columns.includes(c)) db.exec(`alter table jobs add column ${c} text not null default ''`);
+  if (!db.prepare("pragma table_info(cvs)").all().some((c) => c.name === "plan")) db.exec("alter table cvs add column plan text not null default ''");
   if (!db.prepare("select 1 from templates").get()) seed(db);
   // Work that was running when the app last closed will never finish.
   db.prepare("update jobs set busy = '', error = 'The app closed before this finished. Try again.' where busy <> ''").run();
@@ -166,7 +167,7 @@ export function replaceQuestions(jobId: string, list: { text: string; hint: stri
 export const closeQuestion = (id: string, status: "saved" | "no") => run("update questions set status = ? where id = ?", status, id);
 
 const toCv = (r: Row): Cv => ({
-  templateId: String(r.template_id), doc: json(r.doc), pages: Number(r.pages), leftOut: json(r.left_out), updatedAt: String(r.updated_at),
+  templateId: String(r.template_id), doc: json(r.doc), pages: Number(r.pages), leftOut: json(r.left_out), plan: r.plan ? json(r.plan) : null, updatedAt: String(r.updated_at),
 });
 export const cv = (jobId: string) => {
   const r = get("select * from cvs where job_id = ?", jobId);
@@ -174,7 +175,8 @@ export const cv = (jobId: string) => {
 };
 export const cvs = () => new Map(all("select * from cvs").map((r) => [String(r.job_id), toCv(r)]));
 export function saveCv(jobId: string, c: Omit<Cv, "updatedAt">): void {
-  run("insert or replace into cvs values (?,?,?,?,?,?)", jobId, c.templateId, JSON.stringify(c.doc), c.pages, JSON.stringify(c.leftOut), new Date().toISOString());
+  run("insert or replace into cvs (job_id, template_id, doc, pages, left_out, updated_at, plan) values (?,?,?,?,?,?,?)",
+    jobId, c.templateId, JSON.stringify(c.doc), c.pages, JSON.stringify(c.leftOut), new Date().toISOString(), c.plan ? JSON.stringify(c.plan) : "");
 }
 
 export function visaChoice(jobId: string): VisaChoice {

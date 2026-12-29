@@ -55,8 +55,29 @@ export type Cv = {
   templateId: string;
   pages: number;
   leftOut: string[];
+  /** The suggestions behind this CV. CVs written before there were any have none. */
+  plan: Plan | null;
   updatedAt: string;
 };
+
+/** One suggested change for a job. Its wording is already written, so it can be ticked on and off. */
+export type Change = {
+  id: string;
+  /** What the job asks for. */
+  need: string;
+  say: string;
+  where: string;
+  /** How much it helps for this job, from 1 to 5. */
+  worth: number;
+  on: boolean;
+  /** New wording by line id. Null leaves the line out. */
+  edits: Record<string, { text: string; facts: string[] } | null>;
+  /** A new line, and the entry it goes under. */
+  add: { sectionId: string; entry: CvEntry; line: Line } | null;
+};
+/** What was done to a line by hand. It wins over any suggestion. */
+export type OwnEdit = { text?: string; removed?: true; accepted?: true };
+export type Plan = { base: CvDoc; changes: Change[]; gaps: string[]; own: Record<string, OwnEdit> };
 
 /** One paragraph of a cover letter. `from` says what it draws on besides profile facts. */
 export type Source = "role" | "company" | "posting";

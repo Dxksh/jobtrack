@@ -26,6 +26,7 @@
 - **🔍 Fit check first** — compares the posting with your profile and points out catches, such as a job title that doesn't match the duties.
 - **🛂 Visa check** — for people on a UK visa. Shows what the posting says about sponsorship, whether a contract ends before your visa does, and whether the company is on the government's sponsor register. You can set it aside for any job.
 - **💬 Asks what you forgot** — if the job wants something your profile lacks, it asks. Your answer is saved for every future CV.
+- **✅ CVs that stay yours** — Claude suggests a few small changes for each job, and you tick the ones you want. The CV updates as you tick, and everything else stays as you wrote it.
 - **🧾 CVs you can trace** — every line links to facts you have confirmed. Changes from your usual CV are marked on the page. Click a line to see what it said before and where it came from.
 - **🚩 Flags made-up claims** — code, not the model, checks that each number, tool and company name appears in the facts behind the line.
 - **📄 One page, your layout** — the model picks and words the content. The app builds the LaTeX, makes the PDF and trims it to fit.
@@ -43,7 +44,7 @@ It never submits an application for you.
 
 1. **Add a job** — paste a link, or the whole posting with its small print. Some sites don't let apps read their pages. If that happens, the link is kept and you paste the description.
 2. **Check the fit** — see what matches, what's missing and any catches, then answer a few questions.
-3. **Finish the CV** — read each change, edit any line and clear any flags.
+3. **Finish the CV** — tick the changes you want, edit any line and clear any flags.
 4. **Apply** — save the CV, add a cover letter if they want one, answer the form's questions, apply on the company's site, and mark it as applied.
 5. **Prepare** — draft notes for a video assessment or interview, and practise out loud.
 
@@ -127,7 +128,8 @@ app/                  pages, Server Actions and the PDF download
 components/           menu, table, CV and letter editors, saved answers, profile facts and job steps
 lib/
   check.ts            checks each CV line and letter paragraph against its facts
-  prompts.ts          what Claude is asked, and how replies become a CV or letter
+  prompts.ts          what Claude is asked, and how replies become a fit check or letter
+  tailor.ts           matches a job to a CV and suggests changes, and the rules they must pass
   claude.ts           runs Claude Code
   latex.ts, pdf.ts    CV or letter to LaTeX to PDF
   visa.ts             decides what the visa check says
