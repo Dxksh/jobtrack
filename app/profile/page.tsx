@@ -4,7 +4,7 @@ import { saveContact, saveVisa } from "@/app/actions";
 import { Submit } from "@/components/bits";
 import { AddFact, FactRow } from "@/components/facts";
 import { WantsForm } from "@/components/wants-form";
-import { asLines } from "@/lib/companies";
+import { asLines, coverage } from "@/lib/companies";
 import * as db from "@/lib/db";
 
 export const metadata: Metadata = { title: "Profile" };
@@ -17,6 +17,7 @@ export default async function Profile({ searchParams }: PageProps<"/profile">) {
   const visa = db.visa();
   const wants = db.wants();
   const companies = asLines(db.companies());
+  const covered = coverage(db.companies());
   const waiting = facts.filter((f) => !f.confirmed).length;
 
   return (
@@ -47,7 +48,7 @@ export default async function Profile({ searchParams }: PageProps<"/profile">) {
           })}
         </div>
         <div>
-          <WantsForm wants={wants} companies={companies} key={JSON.stringify([wants, companies])} />
+          <WantsForm wants={wants} companies={companies} covered={covered} key={JSON.stringify([wants, companies])} />
           <form action={saveVisa} className="card" key={JSON.stringify(visa)}>
             <div><h2>Right to work</h2><p className="sub">Used for the visa check. It stays on your Mac and isn’t sent to Claude. Leave the date empty if you don’t have a visa.</p></div>
             <label>Visa<input name="name" defaultValue={visa?.name} placeholder="Graduate visa" /></label>

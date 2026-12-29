@@ -181,9 +181,8 @@ export type Company = {
   also?: string[];
   /** The register entry confirmed for this company. */
   sponsor: { name: string; town: string } | null;
-  /** The careers system it uses, and its address there. Empty until known. */
-  system: string;
-  address: string;
+  /** Where it lists its jobs, when Jobtrack can read that directly. See lib/listings.ts. */
+  boards?: string[];
   on: boolean;
   rules: CompanyRule[];
 };

@@ -173,7 +173,7 @@ export function FoundLists({ worth, rest, hidden, problems, heading }: {
           </ul>
         ) : <p className="card sub">Nothing is hidden. Jobs you can’t have, such as ones only for British nationals, go here with the reason.</p>)}
         {open === "problems" && (problems.length ? (
-          <ul className="rows">{problems.map((p) => <li key={p.name}><div><b>{p.name}</b><small>{p.error}</small></div></li>)}</ul>
+          <ul className="rows">{[...Map.groupBy(problems, (p) => p.error)].map(([error, all]) => <li key={error}><div><b>{all.map((p) => p.name).join(", ")}</b><small>{error}</small></div></li>)}</ul>
         ) : <p className="card sub">Everything was checked.</p>)}
       </section>
     </>

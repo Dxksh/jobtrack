@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { MOST_REQUESTS, noLongerListed, searchOnline, type Search } from "../lib/online.ts";
+import { ONLINE, MOST_REQUESTS, noLongerListed, searchOnline, type Search } from "../lib/online.ts";
 import { searchesFor } from "../lib/searches.ts";
 import type { Wants } from "../lib/types.ts";
 
@@ -43,7 +43,7 @@ test("results become plain jobs, and broken ones are left out", async () => {
   const r = await searchOnline(UK.slice(0, 1), s.options);
   assert.equal(r.error, "");
   assert.deepEqual(r.jobs.map((j) => j.title), ["Graduate Engineer 1", "Graduate Engineer 2"]);
-  assert.deepEqual(r.jobs[0], { title: "Graduate Engineer 1", company: "Ashlar Rail", places: ["Leeds"], url: "https://example.com/1", ref: "jc_1", type: "full time", pay: "£30,000 to £35,000 a year", posted: "2026-12-01" });
+  assert.deepEqual(r.jobs[0], { from: ONLINE, title: "Graduate Engineer 1", company: "Ashlar Rail", places: ["Leeds"], url: "https://example.com/1", ref: "jc_1", type: "full time", pay: "£30,000 to £35,000 a year", posted: "2026-12-01" });
   assert.deepEqual(r.jobs[1].places, ["Hook, UK"], "it matched the UK, so the place is there");
 });
 

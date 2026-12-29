@@ -139,3 +139,9 @@ export function greenhouseLookup(link: string): string | null {
   const id = URL.parse(link)?.searchParams.get("gh_jid") ?? "";
   return /^\d+$/.test(id) ? `https://boards.greenhouse.io/embed/job_app?token=${id}` : null;
 }
+
+/** The site behind an address. Companies on the same job site share one, such as every one on myworkdayjobs.com. */
+export function siteOf(url: string): string {
+  const parts = new URL(url).hostname.split(".");
+  return parts.slice(/^(co|com|org|net|ac|gov)$/.test(parts.at(-2) ?? "") ? -3 : -2).join(".");
+}

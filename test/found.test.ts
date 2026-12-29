@@ -12,7 +12,7 @@ process.env.JOBTRACK_DEMO = "1";
 const db = await import("../lib/db.ts");
 after(() => rmSync(folder, { recursive: true, force: true }));
 
-const company: Omit<Company, "id"> = { name: "Ashlar Rail", sponsor: null, system: "", address: "", on: true, rules: [] };
+const company: Omit<Company, "id"> = { name: "Ashlar Rail", sponsor: null, on: true, rules: [] };
 const found: Omit<FoundJob, "id"> = {
   title: "Graduate Data Engineer", company: "Ashlar Rail", places: ["Leeds"], url: "https://example.com/1", sources: [{ name: "Example", url: "https://example.com/1", ref: "" }],
   type: "", pay: "", posted: "", closes: "2027-01-09", posting: "", unopened: "", status: "open", shown: false, jobId: "", firstSeen: "2026-12-22", lastSeen: "2026-12-22",

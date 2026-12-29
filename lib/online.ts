@@ -6,8 +6,9 @@
 import { countryOf } from "./places.ts";
 
 export type Search = { query: string; candidate_country?: string; employers?: string[]; per_employer?: number };
-/** A job as a source lists it. `ref` is the source's own name for it. */
-export type Listed = { title: string; company: string; places: string[]; url: string; ref: string; type: string; pay: string; posted: string };
+export const ONLINE = "career-ops online search";
+/** A job as a source lists it. `ref` is the source's own name for it, and `from` is the source. */
+export type Listed = { from: string; title: string; company: string; places: string[]; url: string; ref: string; type: string; pay: string; posted: string };
 
 const ADDRESS = "https://mcp.career-ops.org/mcp";
 const TIMEOUT_MS = 10_000;
@@ -74,7 +75,7 @@ function toListed(v: unknown): Listed | null {
   // A lone town that matched a search of the UK is in the UK, even one we wouldn't recognise.
   const inUk = c.candidate_match === "in" && places.length === 1 && countryOf(places[0]) === "unknown";
   return {
-    title, company: text(object(c.employer).name), places: inUk ? [`${places[0]}, UK`] : places, url: url.href, ref: text(c.id),
+    from: ONLINE, title, company: text(object(c.employer).name), places: inUk ? [`${places[0]}, UK`] : places, url: url.href, ref: text(c.id),
     type: text(c.employment_type).replaceAll("_", " "), pay: payText(c.salary), posted: /^\d{4}-\d\d-\d\d/.exec(text(c.posted_on))?.[0] ?? "",
   };
 }

@@ -19,6 +19,8 @@ export class LinkError extends Error {
 const TIMEOUT_MS = 20_000;
 const MOST_REDIRECTS = 8;
 const LONGEST_PAGE = 8_000_000;
+/** A company can list thousands of jobs in one answer. */
+const LONGEST_LIST = 40_000_000;
 /** Keeps a page full of clutter from using up Claude's limit. */
 const LONGEST_POSTING = 30_000;
 const SHORTEST_DESCRIPTION = 200;
@@ -194,12 +196,15 @@ const publicLookup: LookupFunction = (host, options, done) =>
 
 export type Page = { status: number; location: string; html: string };
 
-/** Reads one page over the network, giving up as soon as it proves too long. */
-function get(url: URL, signal: AbortSignal): Promise<Page> {
+/** Reads one page over the network, giving up as soon as it proves too long. With `send`, it is sent that first, and with `data` it is asked for data and not a page. */
+function get(url: URL, signal: AbortSignal, { send = "", data = false, longest = LONGEST_PAGE } = {}): Promise<Page> {
   return new Promise((resolve, reject) => {
-    const request = (url.protocol === "https:" ? https : http).get(url, {
-      signal, lookup: publicLookup,
-      headers: { "user-agent": "Mozilla/5.0 (compatible; Jobtrack)", accept: "text/html, application/json", "accept-language": "en-GB,en", "accept-encoding": "gzip" },
+    const request = (url.protocol === "https:" ? https : http).request(url, {
+      signal, lookup: publicLookup, method: send ? "POST" : "GET",
+      headers: {
+        "user-agent": "Mozilla/5.0 (compatible; Jobtrack)", accept: data ? "application/json" : "text/html, application/json", "accept-language": "en-GB,en", "accept-encoding": "gzip",
+        ...(send && { "content-type": "application/json", "content-length": Buffer.byteLength(send) }),
+      },
     }, (r) => {
       const page = { status: r.statusCode ?? 0, location: r.headers.location ?? "", html: "" };
       const type = r.headers["content-type"] ?? "";
@@ -220,17 +225,26 @@ function get(url: URL, signal: AbortSignal): Promise<Page> {
       body.on("error", stop);
       body.on("data", (chunk: Buffer) => {
         size += chunk.length;
-        if (size > LONGEST_PAGE) stop(new Error("The page is too long"));
+        if (size > longest) stop(new Error("The page is too long"));
         else chunks.push(chunk);
       });
       body.on("end", () => resolve({ ...page, html: Buffer.concat(chunks).toString("utf8") }));
     });
     request.on("error", reject);
+    request.end(send);
   });
 }
 
+/** Asks a public website for data, or for a web page as text. It isn't followed anywhere else. */
+export async function askPublic({ url, body }: { url: string; body?: unknown }): Promise<{ status: number; body: unknown }> {
+  const to = new URL(url);
+  if (to.protocol !== "https:" || isIP(to.hostname.replace(/^\[|\]$/g, ""))) throw new Error(`Not a public website: ${to.host}`);
+  const page = await get(to, AbortSignal.timeout(TIMEOUT_MS), { send: body === undefined ? "" : JSON.stringify(body), data: body !== undefined, longest: LONGEST_LIST });
+  return { status: page.status, body: /^\s*[{[]/.test(page.html) ? JSON.parse(page.html) : page.html };
+}
+
 /** Opens a page and follows its redirects, but only ever to public websites, never to this Mac or its network. */
-export async function openPublic(link: string, read = get): Promise<Page & { url: string }> {
+export async function openPublic(link: string, read: (url: URL, signal: AbortSignal) => Promise<Page> = get): Promise<Page & { url: string }> {
   const signal = AbortSignal.timeout(TIMEOUT_MS);
   let url = new URL(link);
   for (let i = 0; i <= MOST_REDIRECTS; i++) {
@@ -245,13 +259,14 @@ export async function openPublic(link: string, read = get): Promise<Page & { url
   throw new Error("Too many redirects");
 }
 
-type Open = (link: string) => ReturnType<typeof openPublic>;
+type Open = (link: string, data?: boolean) => ReturnType<typeof openPublic>;
+const openLink: Open = (link, data) => openPublic(link, (url, signal) => get(url, signal, { data }));
 const PASTE = "Paste the job description below instead.";
 
 /** Opens a page, turning anything that stops us reading it into a problem he can act on. */
-async function visit(link: string, open: Open) {
+async function visit(link: string, open: Open, data = false) {
   try {
-    return await open(link);
+    return await open(link, data);
   } catch (e) {
     console.error(e);
     throw new LinkError(`That link didn’t open. ${PASTE}`, "unreachable");
@@ -264,7 +279,7 @@ const refused = (status: number) => status === 429
 
 /** The job as its careers system publishes it, or null when that doesn't settle anything. */
 async function readFeed(feed: Feed, open: Open): Promise<string | null> {
-  const { status, html } = await visit(feed.url, open);
+  const { status, html } = await visit(feed.url, open, true);
   let body: unknown = null;
   try {
     body = JSON.parse(html);
@@ -278,7 +293,7 @@ async function readFeed(feed: Feed, open: Open): Promise<string | null> {
 }
 
 /** Opens a link and returns the job description on it. No AI is involved. */
-export async function readLink(link: string, open: Open = openPublic): Promise<string> {
+export async function readLink(link: string, open: Open = openLink): Promise<string> {
   const feed = feedOf(link);
   const published = feed && (await readFeed(feed, open));
   if (published) return published;

@@ -166,8 +166,16 @@ export const clearance = (text: string) => firstQuote(text, (s) => {
   return !!m && !NOT_BEFORE.test(s.slice(0, m.index)) && !/\bnot (?:be )?(?:required|needed|necessary)\b|n't (?:required|needed)/.test(s);
 });
 
+const GRADUATE_VISA = /\bgraduate (?:route )?visa|\bgraduate route\b|\bpost[- ]study\b|\btime[- ]limited (?:visa|right)|\bgraduate(?:,| or| and) (?:[\w-]+,? ){0,4}visas?\b/;
 /** Any mention of the visa he has, good or bad. */
-export const graduateVisa = (text: string) => firstQuote(text, (s) => /\bgraduate (?:route )?visa|\bgraduate route\b|\bpost[- ]study\b|\btime[- ]limited (?:visa|right)/.test(s));
+export const graduateVisa = (text: string) => firstQuote(text, (s) => GRADUATE_VISA.test(s));
+
+const TURNS_AWAY = /\b(?:cannot|can not|can't|do not|don't|unable to|not able to|will not|won't) (?:currently |be able to )?(?:accept|consider|progress|process|take)\b/;
+/** A sentence that turns away people on the visa he has. One about sponsoring them, or with an exception, is only a mention. */
+export const refusesGraduateVisa = (text: string) => firstQuote(text, (s) => {
+  const [refusal, visa] = [TURNS_AWAY.exec(s), GRADUATE_VISA.exec(s)];
+  return !!refusal && !!visa && refusal.index < visa.index && !/\b(?:sponsor\w*|but|however|only)\b/.test(s.slice(refusal.index, visa.index)) && !/\b(?:unless|except|without)\b/.test(s);
+});
 
 const MONTHS = "january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec";
 /** Words that can sit between "graduating" and the year it is about, so "Graduate Programme 2027" isn't read as a graduation year. */

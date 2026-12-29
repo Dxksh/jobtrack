@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { appearsIn } from "../lib/visa.ts";
-import { clearance, closesOn, graduation, nationality, payOf, permanentRight, saysClosed, sentences, sponsorship } from "../lib/wording.ts";
+import { clearance, closesOn, graduation, nationality, payOf, permanentRight, saysClosed, sentences, sponsorship, refusesGraduateVisa } from "../lib/wording.ts";
 
 const each = <T>(cases: [string, T][], read: (text: string) => T) => {
   for (const [text, wanted] of cases) assert.deepEqual(read(text), wanted, text);
@@ -183,4 +183,18 @@ test("a very long list is read quickly, and only its short end is joined", () =>
   const started = performance.now();
   assert.ok(sentences("- any of:\n".repeat(20_000)).length > 19_900);
   assert.ok(performance.now() - started < 2_000);
+});
+
+test("only a posting that turns away Graduate visas counts as refusing them", () => {
+  for (const s of [
+    "We do not accept the Graduate Route Visa.", "We can’t accept applicants on a Graduate visa.",
+    "We cannot consider applicants on Student, Graduate or other visas that would require sponsorship in the future.",
+    "Pay rules mean that we are not able to progress applications from candidates who are currently on graduate visas.",
+    "We are unable to accept applications from candidates on dependent visas, or those holding a post-study work visa.",
+  ]) assert.ok(refusesGraduateVisa(s), s);
+  for (const s of [
+    "We accept the Graduate visa.", "You can apply on a Graduate visa.", "We cannot accept requests to sponsor you after your Graduate visa ends.",
+    "We can’t accept Student visas, but a Graduate visa is fine.", "We do not accept Graduate visas unless they last two years.", "We cannot consider late applications for our graduate scheme.",
+    "We will not take your visa into account.",
+  ]) assert.equal(refusesGraduateVisa(s), null, s);
 });

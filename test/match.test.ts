@@ -21,7 +21,7 @@ const kept = (change: Partial<Parameters<typeof judge>[0]> = {}, about = ABOUT):
 const role = (title: string, text = "") => roleOf(title, text, WANTS.roles)?.name;
 
 test("senior and manager titles are dropped, graduate ones are not", () => {
-  for (const t of ["Senior Software Engineer", "Staff Engineer", "Principal Consultant", "Lead Developer", "Director of Data", "Head of AI", "VP, Technology", "Product Manager", "Associate Product Manager"])
+  for (const t of ["Senior Software Engineer", "Staff Engineer", "Principal Consultant", "Lead Developer", "Director of Data", "Head of AI", "VP, Technology", "Product Manager", "Associate Product Manager", "Software Engineer III"])
     assert.ok(tooSenior(t), t);
   for (const t of ["Graduate Management Consultant", "Future Leaders Graduate Programme", "Graduate Software Engineer"]) assert.ok(!tooSenior(t), t);
 });
@@ -147,7 +147,7 @@ test("warnings keep the job on the list", () => {
   assert.match(says("You need SC clearance."), /security clearance/);
   assert.match(says("Some roles may require you to be a British national."), /British nationals/);
   assert.match(says("You must be graduating in 2026."), /graduation year/);
-  assert.match(says("We can’t accept applicants on a Graduate visa."), /Graduate visa/);
+  assert.match(says("Applicants on a Graduate visa should tell us."), /Graduate visa/);
   assert.equal(says("We build apps."), "");
   const rules = [{ say: "They ask about past visas.", link: "https://example.com", checked: "2026-12-20" }];
   assert.deepEqual(kept({}, { ...ABOUT, rules } as never).warnings, [{ say: "They ask about past visas.", link: "https://example.com" }]);

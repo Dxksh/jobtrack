@@ -6,7 +6,7 @@ import { JOB_KINDS, KIND_LABELS, type JobKind, type Wants } from "@/lib/types";
 import { Submit } from "./bits";
 
 /** With `first`, this is the first use of Find jobs, and saving starts a check. */
-export function WantsForm({ wants, companies, first = false }: { wants: Wants | null; companies: string; first?: boolean }) {
+export function WantsForm({ wants, companies, covered, first = false }: { wants: Wants | null; companies: string; covered?: { direct: number; searchOnly: string[] }; first?: boolean }) {
   const [kinds, setKinds] = useState<JobKind[]>(wants?.kinds ?? ["scheme", "permanent", "contract"]);
   return (
     <form action={saveWants} className={first ? "card wants narrow" : "card wants"} id="looking">
@@ -20,6 +20,12 @@ export function WantsForm({ wants, companies, first = false }: { wants: Wants | 
       <div>
         <label>Companies you’d most like, one on each line<textarea name="companies" rows={8} defaultValue={companies} placeholder={"Acme\nBright Bank, BrightBank"} /></label>
         <p className="sub">Their graduate schemes are searched for by name and rated higher. If a company goes by other names, add them after a comma.</p>
+        {!!covered?.direct && (
+          <p className="sub">
+            Jobtrack reads the careers sites of {covered.direct} of these itself.
+            {covered.searchOnly.length > 0 && ` It can only look for the rest in the online search, which misses many, so check their sites yourself: ${covered.searchOnly.join(", ")}.`}
+          </p>
+        )}
       </div>
       <fieldset>
         <legend>Kinds of job</legend>

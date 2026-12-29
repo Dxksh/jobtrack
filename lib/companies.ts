@@ -23,6 +23,12 @@ export const isCompany = (c: Named, employer: string) => {
 /** One company a line, with any other names after commas. */
 export const asLines = (companies: Company[]) => companies.filter((c) => c.on).map((c) => namesOf(c).join(", ")).join("\n");
 
+/** Which of his companies have a careers site Jobtrack reads itself, and which it can only look for in the online search. */
+export function coverage(companies: Company[]) {
+  const on = companies.filter((c) => c.on);
+  return { direct: on.filter((c) => c.boards?.length).length, searchOnly: on.filter((c) => !c.boards?.length).map((c) => c.name) };
+}
+
 /** Makes the list match what he typed. One he takes off is only switched off, so what is known about it is kept. */
 export function followCompanies(lines: string[]) {
   const typed = lines.map((l) => l.split(",").map((n) => n.trim()).filter(Boolean))
@@ -32,7 +38,7 @@ export function followCompanies(lines: string[]) {
   for (const [name, ...also] of typed) {
     const old = known.find((c) => nameKey(c.name) === nameKey(name));
     if (old) db.updateCompany(old.id, { name, also, on: true });
-    kept.add(old?.id ?? db.addCompany({ name, also, sponsor: null, system: "", address: "", on: true, rules: [] }));
+    kept.add(old?.id ?? db.addCompany({ name, also, sponsor: null, on: true, rules: [] }));
   }
   for (const c of known) if (c.on && !kept.has(c.id)) db.updateCompany(c.id, { on: false });
 }

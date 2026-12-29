@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, beforeEach, test } from "node:test";
 import { addMonths, today } from "../lib/dates.ts";
-import type { Listed } from "../lib/online.ts";
+import { CAREERS_SITE } from "../lib/listings.ts";
+import { ONLINE, type Listed } from "../lib/online.ts";
 import { LinkError } from "../lib/posting.ts";
 
 const folder = mkdtempSync(path.join(tmpdir(), "jobtrack-test-"));
@@ -12,23 +13,24 @@ process.env.JOBTRACK_DATA = folder;
 process.env.JOBTRACK_DEMO = "1";
 writeFileSync(path.join(folder, "sponsors.json"), JSON.stringify({ date: today(), sponsors: [{ name: "Ashlar Rail Ltd", town: "Leeds" }, { name: "Tidewell Water Holdings", town: "Hull" }] }));
 const db = await import("../lib/db.ts");
-const { asLines, followCompanies, isCompany } = await import("../lib/companies.ts");
+const { asLines, coverage, followCompanies, isCompany } = await import("../lib/companies.ts");
 const { visaCheck } = await import("../lib/overview.ts");
 const { addToApplications, findings, isDue, openPostings, runCheck, undoAdd } = await import("../lib/find.ts");
 after(() => rmSync(folder, { recursive: true, force: true }));
 
 const listed = (title: string, company: string, more: Partial<Listed> = {}): Listed =>
-  ({ title, company, places: ["Leeds, UK"], url: `https://${company.toLowerCase().replace(/\W/g, "")}.example/${encodeURIComponent(title)}`, ref: `${company}-${title}`, type: "", pay: "", posted: "", ...more });
+  ({ from: ONLINE, title, company, places: ["Leeds, UK"], url: `https://${company.toLowerCase().replace(/\W/g, "")}.example/${encodeURIComponent(title)}`, ref: `${company}-${title}`, type: "", pay: "", posted: "", ...more });
 const words = (title: string, extra = "") => `${title}\nYou will build software in Python and SQL with other developers. ${extra}`;
 type Pages = Record<string, string | LinkError>;
 /** Runs a check against a pretend search and pretend pages, and returns the pages it opened. */
-async function check(jobs: Listed[], pages: Pages = {}, { error = "", gone = [] as string[] } = {}) {
+async function check(jobs: Listed[], pages: Pages = {}, { error = "", gone = [] as string[], direct = [] as Listed[], failed = [] as [string, string][] } = {}) {
   const opened: string[] = [];
   await runCheck({
+    listings: async () => ({ jobs: direct, failed: new Map(failed) }),
     search: async () => ({ jobs, error }), gone: async () => new Set(gone), register: async () => {}, wait: async () => {},
     read: async (url) => {
       opened.push(url);
-      const job = jobs.find((j) => j.url === url);
+      const job = [...direct, ...jobs].find((j) => j.url === url);
       const page = pages[job?.title ?? ""] ?? words(job?.title ?? "");
       if (page instanceof LinkError) throw page;
       return page;
@@ -292,4 +294,44 @@ test("only a few jobs that couldn’t be confirmed take a place at the top", asy
   const open = Array.from({ length: 10 }, (_, i) => listed(`Graduate Software Engineer ${"ABCDEFGHIJ"[i]}`, `Firm ${i}`));
   await check([...kinds, ...open], Object.fromEntries(kinds.map((j) => [j.title, new LinkError("no", "unreadable")])));
   assert.deepEqual([findings()!.worth.filter((j) => j.favourite).length, findings()!.worth.length], [4, 10]);
+});
+
+test("a job on a company's own site and in the search is one job, links to the company, and counts as open", async () => {
+  followCompanies(["Ashlar Rail"]);
+  const online = listed("Graduate Software Engineer", "Ashlar Rail Holdings", { posted: today() });
+  const own = listed("Graduate Software Engineer", "Ashlar Rail", { from: CAREERS_SITE, url: "https://jobs.lever.co/ashlar/1", ref: "https://jobs.lever.co/ashlar/1" });
+  await check([online]);
+  await check([online], {}, { direct: [own] });
+  assert.equal(db.foundJobs().length, 1);
+  assert.deepEqual(db.foundJobs()[0].sources.map((s) => s.name), [ONLINE, CAREERS_SITE]);
+  assert.equal(db.foundJobs()[0].relisted, undefined);
+
+  db.deleteFound(db.foundJobs()[0].id);
+  await check([online], { [own.title]: new LinkError("no", "unreadable") }, { direct: [own] });
+  const [job] = findings()!.worth;
+  assert.equal(job.url, own.url);
+  assert.equal(job.note, "Couldn’t open the posting.");
+});
+
+test("companies whose sites failed are named", async () => {
+  await check([], {}, { failed: [["Tidewell Water", "The careers site couldn’t be reached."]] });
+  assert.deepEqual([findings()!.problems, findings()!.onlineError], [[{ name: "Tidewell Water", error: "The careers site couldn’t be reached." }], ""]);
+});
+
+test("a register entry confirmed for a company counts, until it leaves the register", async () => {
+  followCompanies(["Tidewell"]);
+  const id = db.companies().find((c) => c.name === "Tidewell")!.id;
+  await check([listed("Graduate Software Engineer", "Tidewell")]);
+  assert.doesNotMatch(findings()!.worth[0].sponsor, /^On the/);
+  db.updateCompany(id, { sponsor: { name: "Tidewell Water Holdings", town: "Hull" } });
+  assert.match(findings()!.worth[0].sponsor, /^On the sponsor register;/);
+  db.updateCompany(id, { sponsor: { name: "Tidewell Gone Ltd", town: "Hull" } });
+  assert.doesNotMatch(findings()!.worth[0].sponsor, /^On the/);
+});
+
+test("the profile says which companies are read directly and which are only searched for", () => {
+  followCompanies(["Ashlar Rail", "Tidewell Water"]);
+  db.updateCompany(db.companies().find((c) => c.name === "Ashlar Rail")!.id, { boards: ["https://jobs.lever.co/ashlar"] });
+  followCompanies(["Ashlar Rail, Ashlar", "Tidewell Water"]);
+  assert.deepEqual(coverage(db.companies()), { direct: 1, searchOnly: ["Tidewell Water"] });
 });

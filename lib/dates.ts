@@ -27,3 +27,8 @@ export function addMonths(d: string, n: number): string {
   const last = new Date(y, m + n, 0).getDate();
   return today(new Date(y, m - 1 + n, Math.min(dayOfMonth, last)));
 }
+
+export function addDays(d: string, n: number): string {
+  const [y, m, dayOfMonth] = d.split("-").map(Number);
+  return today(new Date(y, m - 1, dayOfMonth + n));
+}

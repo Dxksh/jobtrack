@@ -2,11 +2,11 @@ import { addMonths, daysBetween, month } from "./dates.ts";
 import { noVisaNeeded, placeOf, type Place } from "./places.ts";
 import type { CompanyRule, Entry, FoundJob, JobKind, Wants } from "./types.ts";
 import { START_WITHIN_MONTHS } from "./visa.ts";
-import { clearance, graduateVisa, graduation, nationality, payOf, permanentRight, sentences, sponsorship, type Pay, type Sponsorship } from "./wording.ts";
+import { clearance, graduateVisa, graduation, nationality, payOf, permanentRight, refusesGraduateVisa, sentences, sponsorship, type Pay, type Sponsorship } from "./wording.ts";
 
 /** Chooses which found jobs he sees, in code and without a network. Every reason to hide one is a sentence from its posting. */
 
-const SENIOR = /\b(senior|snr|sr|staff|principal|lead(?! generation)|director|head of|vp|vice president|managers?|managing)\b/i;
+const SENIOR = /\b(?:engineer|developer|analyst|consultant|scientist) (?:iii|iv|3|4)\b|\b(senior|snr|sr|staff|principal|lead(?! generation)|director|head of|vp|vice president|managers?|managing)\b/i;
 export const tooSenior = (title: string) => SENIOR.test(title);
 
 /**
@@ -186,6 +186,7 @@ export function judge(job: Pick<FoundJob, "title" | "places" | "type" | "pay" | 
   const uae = nationality(title, text, "UAE");
   const hidden = british?.level === "needs" ? { say: "Only for British nationals", quote: british.quote }
     : permanent?.level === "needs" ? { say: "Needs a permanent right to work", quote: permanent.quote }
+    : needsVisa && refusesGraduateVisa(text) ? { say: "They don’t accept the Graduate visa", quote: refusesGraduateVisa(text)! }
     : uae?.level === "needs" ? { say: "Only for UAE Nationals", quote: uae.quote }
     : null;
 
@@ -204,7 +205,7 @@ export function judge(job: Pick<FoundJob, "title" | "places" | "type" | "pay" | 
   if (permanent?.level === "unclear") warn("Your visa may not be enough.", permanent.quote);
   if (uae?.level === "unclear") warn("The posting mentions UAE Nationals.", uae.quote);
   if (matters && said.says === "refuses") warn("They can’t sponsor you.", said.quote);
-  if (needsVisa) warn("The posting mentions the Graduate visa.", graduateVisa(text));
+  if (needsVisa && !refusesGraduateVisa(text)) warn("The posting mentions the Graduate visa.", graduateVisa(text));
   warn("It needs security clearance, which often means years of living in the UK.", clearance(text));
   const wrongYear = graduation(text, about.graduated);
   warn("They may want a different graduation year.", wrongYear);

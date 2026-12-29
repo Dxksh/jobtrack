@@ -1,21 +1,22 @@
 import { now, shortDay, today, daysBetween } from "./dates.ts";
 import * as db from "./db.ts";
+import { siteOf } from "./boards.ts";
 import { isCompany, namesOf } from "./companies.ts";
 import { graduationYear, judge, type About, type Judged, type Warning } from "./match.ts";
-import { noLongerListed, searchOnline, type Listed } from "./online.ts";
+import { CAREERS_SITE, readListings } from "./listings.ts";
+import { noLongerListed, ONLINE, searchOnline, type Listed } from "./online.ts";
 import { countryOf, placeOf } from "./places.ts";
-import { LinkError, readLink } from "./posting.ts";
+import { askPublic, LinkError, readLink } from "./posting.ts";
 import { byBest, preferences, type OnRegister } from "./rate.ts";
 import { refreshRegister, register } from "./register.ts";
 import { searchesFor } from "./searches.ts";
 import { findSponsor, nameKey } from "./sponsors.ts";
-import type { Check, FoundJob, Job, Wants } from "./types.ts";
+import type { Check, Company, FoundJob, Job, Wants } from "./types.ts";
 import { closesOn, type Pay } from "./wording.ts";
 
 /** Finds jobs once a day, and works out what Find jobs shows. Rules and ratings are applied when the page is read, so a change to what he wants shows at once. */
 
-const ONLINE = "career-ops online search";
-const MOST_OPENED = 60;
+const MOST_OPENED = 100;
 const SITES_AT_ONCE = 6;
 const SAME_SITE_GAP_MS = 1_000;
 /** Pages of one site that can fail in a row before the rest are left alone. */
@@ -38,8 +39,12 @@ const FORGET_AFTER_DAYS = 180;
 const wordsOf = (s: string) => s.normalize("NFKD").replace(/[\u0300-\u036f'’]/g, "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 const COMMON = new Set(["the", "and", "of", "in", "at", "for", "a", "uk", "united", "kingdom", "england"]);
 
+/** What careers sites are searched for. Those that can't be searched give everything they have. */
+const LISTING_WORDS = ["graduate", "analyst", "junior"];
+
 /** The same job in two cities has the same key, as places are left out of its title. */
-function keyOf(job: { title: string; company: string; places: string[] }): string {
+type Named = { title: string; company: string; places: string[] };
+function keyOf(job: Named): string {
   const places = new Set(job.places.flatMap(wordsOf));
   const title = wordsOf(job.title).filter((w) => !COMMON.has(w));
   const kept = title.filter((w) => !places.has(w) && countryOf(w) === "unknown");
@@ -53,30 +58,47 @@ function similar(a: string, b: string): boolean {
 }
 const sameCompany = (a: string, b: string) => !!a && nameKey(a) === nameKey(b);
 
-function about(company: string): About {
-  const companies = db.companies();
-  const known = companies.find((c) => isCompany(c, company));
-  return { visaEnds: db.visa()?.ends ?? "", graduated: graduationYear(db.entries()), today: today(), rules: known?.rules ?? [], favourite: companies.some((c) => c.on) ? !!known?.on : null };
-}
-function onRegister(company: string): OnRegister {
-  if (db.companies().some((c) => c.sponsor && isCompany(c, company))) return "listed";
-  const list = register();
-  if (!list) return null;
-  const { match, close } = findSponsor(company, list.sponsors);
-  return match ? "listed" : close.length ? "unsure" : "missing";
-}
-
 type Rated = { job: FoundJob; judged: Judged; listed: OnRegister } & ReturnType<typeof preferences> & { lower: boolean };
-function rate(job: FoundJob, wants: Wants): Rated | null {
-  const judged = judge(job, wants, about(job.company));
-  if ("dropped" in judged) return null;
-  const listed = onRegister(job.company);
-  return { job, judged, listed, ...preferences(judged, listed, wants.minPay), lower: judged.lower };
+
+/** Everything jobs are compared with, looked up once as a check can go through thousands. */
+function gather(wants: Wants) {
+  const companies = db.companies();
+  const visaEnds = db.visa()?.ends ?? "";
+  const anyOn = companies.some((c) => c.on);
+  const graduated = graduationYear(db.entries());
+  const list = register();
+  const his = new Map<string, Company | undefined>();
+  const companyOf = (employer: string) => {
+    if (!his.has(employer)) his.set(employer, companies.find((c) => isCompany(c, employer)));
+    return his.get(employer);
+  };
+  const registered = new Map<string, OnRegister>();
+  const onRegister = (employer: string): OnRegister => {
+    const confirmed = companyOf(employer)?.sponsor;
+    if (confirmed && (!list || list.sponsors.some((s) => s.name === confirmed.name))) return "listed";
+    if (!list) return null;
+    const { match, close } = findSponsor(employer, list.sponsors);
+    return match ? "listed" : close.length ? "unsure" : "missing";
+  };
+  const about = (employer: string): About => ({ visaEnds, graduated, today: today(), rules: companyOf(employer)?.rules ?? [], favourite: anyOn ? !!companyOf(employer)?.on : null });
+  return {
+    /** One of his companies has one name however a source writes it, so a job from two sources is still one job. */
+    keyOf: (job: Named) => keyOf({ ...job, company: companyOf(job.company)?.name ?? job.company }),
+    rate(job: FoundJob): Rated | null {
+      const judged = judge(job, wants, about(job.company));
+      if ("dropped" in judged) return null;
+      if (!registered.has(job.company)) registered.set(job.company, onRegister(job.company));
+      const listed = registered.get(job.company)!;
+      return { job, judged, listed, ...preferences(judged, listed, wants.minPay), lower: judged.lower };
+    },
+  };
 }
 
 // Checking
 
 export type Sources = {
+  /** The jobs companies list on their own careers sites, and why any couldn't be read. */
+  listings: (companies: Company[], busy: Set<string>, onProgress: (done: number, total: number) => void) => ReturnType<typeof readListings>;
   search: (wants: Wants, onProgress: (done: number, total: number) => void) => Promise<{ jobs: Listed[]; error: string }>;
   /** Which of these references have been taken down. */
   gone: (refs: string[]) => Promise<Set<string>>;
@@ -84,14 +106,17 @@ export type Sources = {
   read: (url: string) => Promise<string>;
   wait: () => Promise<void>;
 };
+const pause = () => new Promise<void>((done) => setTimeout(done, SAME_SITE_GAP_MS));
 const REAL: Sources = {
+  listings: (companies, busy, onProgress) => readListings(companies, LISTING_WORDS, today(), { ask: askPublic, wait: pause }, busy, onProgress),
   search: (wants, onProgress) => (wants.online === false ? Promise.resolve({ jobs: [], error: "" }) : searchOnline(searchesFor(wants, db.companies().filter((c) => c.on).flatMap(namesOf)), { onProgress })),
   gone: noLongerListed, register: refreshRegister, read: readLink,
-  wait: () => new Promise((done) => setTimeout(done, SAME_SITE_GAP_MS)),
+  wait: pause,
 };
 
 const running = () => db.lastCheck()?.finishedAt === "";
-const canCheck = () => { const w = db.wants(); return !!w && w.online !== false; };
+const readDirectly = () => db.companies().filter((c) => c.on && c.boards?.length);
+const canCheck = () => { const w = db.wants(); return !!w && (w.online !== false || readDirectly().length > 0); };
 export const isDue = () => canCheck() && db.lastCheck()?.startedAt.slice(0, 10) !== today();
 
 /** Starts a check in the background, unless one is running. */
@@ -116,28 +141,44 @@ export async function runCheck(sources = REAL): Promise<void> {
 
 async function check(wants: Wants, sources: Sources, busy: Set<string>, progress: (p: Partial<Check>) => void): Promise<Partial<Check>> {
   // An old or missing register is shown as such, so a failed download never stops the check.
-  const [{ jobs, error }] = await Promise.all([
-    sources.search(wants, (done, total) => progress({ step: "search", done, total })),
+  const parts = { online: [0, 0], direct: [0, 0] };
+  const show = (part: keyof typeof parts) => (done: number, total: number) => {
+    parts[part] = [done, total];
+    progress({ step: "search", done: parts.online[0] + parts.direct[0], total: parts.online[1] + parts.direct[1] });
+  };
+  const [{ jobs: online, error }, direct] = await Promise.all([
+    sources.search(wants, show("online")),
+    sources.listings(readDirectly(), busy, show("direct")),
     db.visa()?.ends ? sources.register().catch((e) => console.error(e)) : null,
   ]);
 
+  const jobs = [...direct.jobs, ...online];
+  const { keyOf, rate } = gather(wants);
   const known = new Map(db.foundJobs().map((j) => [keyOf(j), j]));
   const applied = db.jobs();
-  const fresh: FoundJob[] = [];
-  for (const group of Map.groupBy(jobs, keyOf).values()) {
-    const old = known.get(keyOf(group[0]));
-    if (old) db.updateFound(old.id, { lastSeen: today(), ...listedAgain(old, group, wants) });
-    else if (!group.some((j) => applied.some((a) => isSameJob(a, j)))) fresh.push(asFound(group, wants));
+  const appliedUrls = new Set(applied.map((a) => a.url));
+  const appliedKeys = new Set(applied.filter((a) => a.company).map((a) => keyOf({ ...a, places: [a.location] })));
+  const kept: Rated[] = [];
+  const groups = Map.groupBy(jobs, keyOf);
+  let sorted = 0;
+  for (const [key, group] of groups) {
+    // The app has to answer him while it sorts through thousands.
+    if (++sorted % 200 === 0) await new Promise(setImmediate);
+    const old = known.get(key);
+    if (old) db.updateFound(old.id, { lastSeen: today(), ...listedAgain(old, group, wants), ...(isListedNow(group) && { openOn: today() }) });
+    else if (!appliedKeys.has(key) && !group.some((j) => appliedUrls.has(j.url))) {
+      const rated = rate(asFound(group, wants));
+      if (rated) kept.push(rated);
+    }
   }
 
-  const missing = [...known.values()].filter((j) => j.status === "open" && !jobs.some((l) => keyOf(l) === keyOf(j)));
-  const gone = missing.length ? await sources.gone(missing.flatMap((j) => j.sources.map((s) => s.ref)).filter(Boolean)).catch((e) => (console.error(e), new Set<string>())) : new Set<string>();
+  const missing = [...known.values()].filter((j) => j.status === "open" && !groups.has(keyOf(j)));
+  const gone = missing.length ? await sources.gone(missing.flatMap((j) => j.sources.filter((s) => s.name === ONLINE).map((s) => s.ref)).filter(Boolean)).catch((e) => (console.error(e), new Set<string>())) : new Set<string>();
   for (const j of missing) if (j.sources.every((s) => gone.has(s.ref))) db.updateFound(j.id, { status: "closed" });
 
-  const kept = fresh.map((job) => rate(job, wants)).filter((r) => r !== null);
   const canOpen = (list: Rated[]) => list.filter((r) => !r.judged.hidden && !busy.has(siteOf(r.job.url))).sort(byBest);
-  const stored = db.foundJobs().filter((j) => j.status === "open").map((job) => rate(job, wants)).filter((r) => r !== null);
-  const again = canOpen(stored.filter(({ job }) => job.posting && job.triedOn !== today())).slice(0, MOST_REOPENED);
+  const stored = db.foundJobs().filter((j) => j.status === "open").map(rate).filter((r) => r !== null);
+  const again = canOpen(stored.filter(({ job }) => job.posting && job.triedOn !== today() && job.openOn !== today())).slice(0, MOST_REOPENED);
   const unread = stored.filter(({ job }) => !job.posting && (!job.unopened || !job.triedOn || daysBetween(job.triedOn, today()) >= RETRY_AFTER_DAYS));
   const toOpen = [...again, ...canOpen([...kept, ...unread]).slice(0, MOST_OPENED - again.length)].map((r) => r.job);
   const opened = await openPostings(toOpen, sources, { busy, onProgress: (done) => progress({ step: "open", done, total: toOpen.length }) });
@@ -149,28 +190,34 @@ async function check(wants: Wants, sources: Sources, busy: Set<string>, progress
     if (now) db.updateFound(job.id, job.posting && now.unopened ? { triedOn: now.triedOn } : now);
   }
   tidy();
-  return { seen: jobs.length, companies: new Set(jobs.map((j) => nameKey(j.company))).size, sources: [{ name: ONLINE, error }] };
+  return { seen: jobs.length, companies: new Set(jobs.map((j) => nameKey(j.company))).size, sources: [{ name: ONLINE, error }, ...[...direct.failed].map(([name, why]) => ({ name, error: why }))] };
 }
+
+/** A company's own careers site only lists jobs that are open. */
+const isListedNow = (group: Listed[]) => group.some((j) => j.from === CAREERS_SITE);
 
 /** What changes when a known job turns up under a new listing. */
 function listedAgain(old: FoundJob, group: Listed[], wants: Wants): Partial<FoundJob> {
-  if (group.some((j) => old.sources.some((s) => s.ref === j.ref))) return {};
+  const fresh = group.filter((j) => !old.sources.some((s) => s.ref === j.ref));
+  // Another source finding the same job isn't the employer listing it again.
+  const alsoAt = old.status === "open" && !fresh.some((j) => old.sources.some((s) => s.name === j.from));
+  if (fresh.length < group.length || alsoAt) return fresh.length ? { sources: [...old.sources, ...fresh.map(asSource)] } : {};
   const { url, sources, places } = asFound(group, wants);
   const moved = { url, sources, places, triedOn: "" };
   if (old.status !== "closed") return moved;
-  return { ...moved, status: "open", posting: "", unopened: "", ...(daysBetween(old.firstSeen, today()) >= RELISTED_AFTER_DAYS ? { relisted: today() } : {}) };
+  return { ...moved, status: "open", posting: "", unopened: "", ...(daysBetween(old.firstSeen, today()) >= RELISTED_AFTER_DAYS && fresh.some((j) => old.sources.some((s) => s.name === j.from)) ? { relisted: today() } : {}) };
 }
 
-const isSameJob = (applied: Job, listed: Listed) => applied.url === listed.url || (keyOf({ ...applied, places: [applied.location] }) === keyOf(listed) && !!applied.company);
+const asSource = (j: Listed) => ({ name: j.from, url: j.url, ref: j.ref });
 
-/** One job out of every listing of it, linked to the place he would like best. */
+/** One job out of every listing of it, linked to the place he would like best, and to the company's own site if it can be. */
 function asFound(group: Listed[], wants: Wants): FoundJob {
   const grade = (j: Listed) => placeOf(j.places, wants.places)?.grade ?? 0;
-  const [best] = [...group].sort((a, b) => grade(b) - grade(a) || b.posted.localeCompare(a.posted));
+  const [best] = [...group].sort((a, b) => grade(b) - grade(a) || Number(b.from === CAREERS_SITE) - Number(a.from === CAREERS_SITE) || b.posted.localeCompare(a.posted));
   return {
     id: best.ref || best.url, title: best.title, company: best.company, places: [...new Set([...best.places, ...group.flatMap((j) => j.places)])], url: best.url,
-    sources: group.map((j) => ({ name: ONLINE, url: j.url, ref: j.ref })), type: best.type, pay: best.pay, posted: best.posted, closes: "",
-    posting: "", unopened: "", status: "open", shown: false, jobId: "", firstSeen: today(), lastSeen: today(),
+    sources: group.map(asSource), type: best.type, pay: best.pay, posted: best.posted, closes: "",
+    posting: "", unopened: "", status: "open", shown: false, jobId: "", firstSeen: today(), lastSeen: today(), ...(isListedNow(group) && { openOn: today() }),
   };
 }
 
@@ -181,12 +228,6 @@ function isAbout(posting: string, title: string): boolean {
   const there = new Set(wordsOf(posting));
   const wanted = wordsOf(title).filter((w) => !COMMON.has(w) && !/^\d+$/.test(w));
   return wanted.filter((w) => there.has(w)).length * 2 >= wanted.length;
-}
-
-/** The site behind an address. Companies on the same job site share one, such as every one on myworkdayjobs.com. */
-function siteOf(url: string): string {
-  const parts = new URL(url).hostname.split(".");
-  return parts.slice(/^(co|com|org|net|ac|gov)$/.test(parts.at(-2) ?? "") ? -3 : -2).join(".");
 }
 
 /** Opens postings, a few sites at once but one page at a time from each. A job left out of the answer should be tried again another day.
@@ -288,7 +329,7 @@ const hasTwin = (job: FoundJob, applied: Job[]) => applied.some((a) => sameCompa
 function card(r: Rated, applied: Job[], all: FoundJob[]): Card {
   const { job, judged } = r;
   const note = [
-    !job.posting && (job.unopened ? "Couldn’t open the posting, so check it’s still open." : "The posting hasn’t been opened yet, so it may have closed."),
+    !job.posting && [job.unopened ? "Couldn’t open the posting" : "The posting hasn’t been opened yet", isStillOpen(job) ? "" : job.unopened ? ", so check it’s still open" : ", so it may have closed", "."].join(""),
     hasTwin(job, applied) && "You may already have this one in Applications.",
   ].filter(Boolean).join(" ");
   const warnings = [...(judged.hidden ? [{ say: `${judged.hidden.say}.`, quote: judged.hidden.quote }] : []), ...judged.warnings, ...relistings(job, all)];
@@ -305,7 +346,8 @@ export function findings() {
   if (!wants) return null;
   const applied = db.jobs();
   const all = db.foundJobs();
-  const rated = all.filter((j) => j.status === "open" && !(j.closes && j.closes < today())).map((j) => rate(j, wants)).filter((r) => r !== null)
+  const { rate } = gather(wants);
+  const rated = all.filter((j) => j.status === "open" && !(j.closes && j.closes < today())).map(rate).filter((r) => r !== null)
     .sort((a, b) => byBest(a, b) || Number(!a.job.posting) - Number(!b.job.posting));
   const hidden = rated.filter((r) => r.judged.hidden && !r.job.shown);
   const seen = rated.filter((r) => !r.judged.hidden || r.job.shown);
@@ -321,7 +363,8 @@ export function findings() {
     worth: [...top].map((r) => card(r, applied, all)),
     rest: seen.filter((r) => !top.has(r)).map((r) => card(r, applied, all)),
     hidden: hidden.map(({ job, judged }): HiddenJob => ({ id: job.id, title: job.title, company: job.company, place: judged.place.name, url: job.url, say: judged.hidden!.say, quote: judged.hidden!.quote })),
-    problems: (wants.online !== false && check?.sources.filter((s) => s.error)) || [],
+    canCheck: canCheck(), onlineError: (wants.online !== false && check?.sources.find((s) => s.name === ONLINE)?.error) || "",
+    problems: check?.sources.filter((s) => s.error && (s.name !== ONLINE || wants.online !== false)) ?? [],
   };
 }
 

@@ -13,6 +13,9 @@ export const metadata: Metadata = { title: "Find jobs" };
 const many = (n: number, one: string, more = `${one}s`) => `${n.toLocaleString("en-GB")} ${n === 1 ? one : more}`;
 const few = (list: string[]) => (list.length <= 3 ? list.join(", ") : `${list.slice(0, 2).join(", ")} and ${list.length - 2} more`);
 
+/** One or two companies failing is only worth a line under "Couldn’t check". */
+const MANY_FAILED = 3;
+
 function checkedText(c: Check): string {
   const on = c.finishedAt.slice(0, 10) === today() ? "" : ` on ${shortDay(c.finishedAt)}`;
   return `Checked ${many(c.seen, "job")} at ${many(c.companies, "company", "companies")}${on} at ${c.finishedAt.slice(11).replace(/^0/, "")}`;
@@ -54,6 +57,7 @@ export default function FindJobs() {
   if (!f) return <>{title}<WantsForm wants={null} companies="" first /></>;
 
   const { wants, check, running, worth, problems } = f;
+  const failed = problems.filter((p) => p.error !== f.onlineError);
   const anyNew = worth.some((j) => j.when === "new today");
   const lists = <FoundLists worth={worth} rest={f.rest} hidden={f.hidden} problems={problems} heading={running ? (anyNew ? "Today’s list" : "The list so far") : worth.length && !anyNew ? "Still open from earlier days" : undefined} />;
   const empty = !worth.length && !f.rest.length && !f.hidden.length;
@@ -69,11 +73,11 @@ export default function FindJobs() {
             <h2>{anyNew ? `${many(worth.length, "job")} worth a look` : "Nothing new worth a look today"}</h2>
             {check && check.seen > 0 && <p className="sub">{checkedText(check)}</p>}
           </div>
-          {wants.online !== false && <form action={checkForJobs}><Submit className="plain">Check again</Submit></form>}
+          {f.canCheck && <form action={checkForJobs}><Submit className="plain">Check again</Submit></form>}
         </div>
         <LookingFor wants={wants} />
-        {wants.online === false && <p className="card sub">The online search is switched off in your profile, so there’s nothing to check.</p>}
-        {problems.length > 0 && <div className="notice" role="alert"><p>{problems.map((p) => p.error).join(" ")} Jobs found earlier are still here.</p></div>}
+        {!f.canCheck && <p className="card sub">The online search is switched off in your profile, so there’s nothing to check.</p>}
+        {(f.onlineError || failed.length >= MANY_FAILED) && <div className="notice" role="alert"><p>{[f.onlineError, failed.length >= MANY_FAILED && `${failed.length} companies’ careers sites couldn’t be checked.`].filter(Boolean).join(" ")} Jobs found earlier are still here.</p></div>}
       </section>
       {(!empty || problems.length > 0) && lists}
     </>
