@@ -77,6 +77,21 @@ test("a hostile page can't hold up the check", () => {
   assert.ok(Date.now() - started < 3_000, `${Date.now() - started} ms`);
 });
 
+test("whatever a site sends for one job is cut to a sensible length", () => {
+  const long = "/job/1".repeat(60_000);
+  const started = Date.now();
+  const page = `<base href="https://ashlar.example/${long}/"><a href="/job/x/123" aria-label="Learn more about ${"Engineer ".repeat(50_000)}">Learn more</a>${'<a href="1x">B</a>'.repeat(5_000)}`;
+  const [job, ...others] = read("page:https://ashlar.example/jobs", page).jobs;
+  assert.ok(job.title.length <= 300 && !others.length);
+  const { jobs } = read("https://jobs.ashbyhq.com/ashlar", { jobs: [
+    { id: "a", title: "x".repeat(1_000_000), location: "y".repeat(1_000_000), employmentType: "z".repeat(1_000_000), secondaryLocations: Array.from({ length: 10_000 }, () => ({ location: "Leeds" })) },
+    { id: "b".repeat(1_000_000), title: "Engineer", location: "Leeds" },
+  ] });
+  assert.equal(jobs.length, 1);
+  assert.ok(jobs[0].title.length <= 300 && jobs[0].type.length <= 200 && jobs[0].places.length <= 50 && jobs[0].places.every((p) => p.length <= 200));
+  assert.ok(Date.now() - started < 2_000, `${Date.now() - started} ms`);
+});
+
 test("links that aren't a careers system we know, or aren't safe, are refused", () => {
   for (const link of ["", "https://ashlar.example/jobs", "http://jobs.lever.co/ashlar", "page:javascript:alert(1)", "https://jobs.lever.co/", "https://jobs.lever.co.evil.example/ashlar", "https://jobs.lever.co/..%2f"]) assert.equal(listingOf("Ashlar", link, ["a"], TODAY), null, link);
   assert.deepEqual(read("https://jobs.lever.co/ashlar", [{ text: "Engineer", hostedUrl: "javascript:alert(1)" }]).jobs, []);

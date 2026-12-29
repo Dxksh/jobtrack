@@ -16,6 +16,11 @@ export type Listing = { asks: Ask[]; read: (body: unknown, ask: Ask) => Answer }
 
 export const CAREERS_SITE = "Careers site";
 const MOST_ASKS = 6;
+/** Limits on what a site can send for one job, as every rule is then run on it. */
+const LONGEST_ADDRESS = 2_000;
+const LONGEST_TITLE = 300;
+const LONGEST_PLACE = 200;
+const MOST_PLACES = 50;
 
 type Json = { [key: string]: unknown };
 const object = (v: unknown): Json => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Json) : {});
@@ -29,12 +34,12 @@ const UK = /^(the )?(united kingdom|uk|great britain)\b/i;
 type Found = { title: unknown; places: string[]; url: string; type?: unknown; posted?: string };
 function jobs(company: string, found: (Found | null)[]): Listed[] {
   return found.flatMap((f) => {
-    const title = text(f?.title);
+    const title = text(f?.title).slice(0, LONGEST_TITLE);
     const url = URL.parse(f?.url ?? "");
     // German postings end this way, and don't always say where they are.
     if (/\((?:[mwfdgx] ?\/ ?){2}[mwfdgx]\)/i.test(title) && !f?.places.some((p) => countryOf(p) === "uk")) return [];
-    if (!f || !title || url?.protocol !== "https:") return [];
-    return [{ title, company, places: f.places.filter(Boolean), url: url.href, ref: url.href, type: text(f.type), pay: "", posted: f.posted ?? "", from: CAREERS_SITE }];
+    if (!f || !title || url?.protocol !== "https:" || url.href.length > LONGEST_ADDRESS) return [];
+    return [{ title, company, places: f.places.filter(Boolean).slice(0, MOST_PLACES).map((p) => p.slice(0, LONGEST_PLACE)), url: url.href, ref: url.href, type: text(f.type).slice(0, LONGEST_PLACE), pay: "", posted: f.posted ?? "", from: CAREERS_SITE }];
   });
 }
 
@@ -256,8 +261,7 @@ const NEXT_PAGE = /[?&;](jobOffset|folderOffset|startrow)=(\d+)/;
 const NEARBY = 6_000;
 const LONGEST_PAGE = 4_000_000;
 const MOST_ON_A_PAGE = 300;
-const LONGEST_ADDRESS = 2_000;
-const LONGEST_PLACE = 200;
+
 const attribute = (tag: string, name: string) => new RegExp(`\\s${name}="([^"]*)"`, "i").exec(tag)?.[1].replaceAll("&amp;", "&") ?? "";
 
 const linesOf = (html: string) => html.replace(/<\/?(b|strong|i|em)\b[^<>]*>/gi, "").split(/<[^<>]*>/).map(text).filter(Boolean);
@@ -282,7 +286,11 @@ const webPage = (company: string, link: string): Listing => ({
   read: (b, asked) => {
     if (typeof b !== "string") return null;
     const html = b.slice(0, LONGEST_PAGE).replace(/<!--|-->/g, " ").replace(/&#0?39;/g, "’").replace(/&nbsp;/g, " ");
-    const base = new URL(attribute(/<base\b[^<>]*>/i.exec(html)?.[0] ?? "", "href") || asked.url, asked.url);
+    const resolve = (href: string, from: URL | string) => {
+      const url = href.length < LONGEST_ADDRESS ? URL.parse(href, from)?.href ?? "" : "";
+      return url.length < LONGEST_ADDRESS ? url : "";
+    };
+    const base = resolve(attribute(/<base\b[^<>]*>/i.exec(html)?.[0] ?? "", "href"), asked.url) || asked.url;
     const found: { title: string; url: string; at: number }[] = [];
     const seen = new Set<string>();
     const wordsIn = (m: RegExpExecArray) => {
@@ -295,12 +303,11 @@ const webPage = (company: string, link: string): Listing => ({
         heading = m;
         continue;
       }
-      const href = attribute(m[0], "href");
-      const url = href.length < LONGEST_ADDRESS ? URL.parse(href, base)?.href ?? "" : "";
+      const url = resolve(attribute(m[0], "href"), base);
       if (seen.has(url) || !JOB_LINK.test(url)) continue;
       seen.add(url);
       // A button such as "Learn more" can say what about, for people using a screen reader.
-      const about = /^(?:learn|read|find out) more about (.+)$/i.exec(text(attribute(m[0], "aria-label")))?.[1];
+      const about = /^(?:learn|read|find out) more about (.+)$/i.exec(text(attribute(m[0], "aria-label")).slice(0, LONGEST_TITLE))?.[1];
       const said = about ?? wordsIn(m);
       if (said && !BUTTON.test(said)) found.push({ title: said, url, at: m.index });
       else if (heading) found.push({ title: wordsIn(heading), url, at: heading.index });

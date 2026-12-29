@@ -23,11 +23,13 @@ const listed = (title: string, company: string, more: Partial<Listed> = {}): Lis
 const words = (title: string, extra = "") => `${title}\nYou will build software in Python and SQL with other developers. ${extra}`;
 type Pages = Record<string, string | LinkError>;
 /** Runs a check against a pretend search and pretend pages, and returns the pages it opened. */
+/** What the online search has been asked about since the last test. */
+const asked: string[] = [];
 async function check(jobs: Listed[], pages: Pages = {}, { error = "", gone = [] as string[], direct = [] as Listed[], failed = [] as [string, string][] } = {}) {
   const opened: string[] = [];
   await runCheck({
     listings: async () => ({ jobs: direct, failed: new Map(failed) }),
-    search: async () => ({ jobs, error }), gone: async () => new Set(gone), register: async () => {}, wait: async () => {},
+    search: async () => ({ jobs, error }), gone: async (refs) => { asked.push(...refs); return new Set(gone); }, register: async () => {}, wait: async () => {},
     read: async (url) => {
       opened.push(url);
       const job = [...direct, ...jobs].find((j) => j.url === url);
@@ -41,6 +43,7 @@ async function check(jobs: Listed[], pages: Pages = {}, { error = "", gone = [] 
 const titles = (list: { title: string }[]) => list.map((j) => j.title).sort();
 
 beforeEach(() => {
+  asked.length = 0;
   for (const j of db.foundJobs()) db.deleteFound(j.id);
   for (const j of db.jobs()) db.deleteJob(j.id);
   followCompanies([]);
@@ -334,4 +337,16 @@ test("the profile says which companies are read directly and which are only sear
   db.updateCompany(db.companies().find((c) => c.name === "Ashlar Rail")!.id, { boards: ["https://jobs.lever.co/ashlar"] });
   followCompanies(["Ashlar Rail, Ashlar", "Tidewell Water"]);
   assert.deepEqual(coverage(db.companies()), { direct: 1, searchOnly: ["Tidewell Water"] });
+});
+
+test("with the online search switched off, it isn't even asked which jobs have closed", async () => {
+  followCompanies(["Ashlar Rail"]);
+  db.updateCompany(db.companies().find((c) => c.name === "Ashlar Rail")!.id, { boards: ["https://jobs.lever.co/ashlar"] });
+  await check([listed("Graduate Software Engineer", "Tidewell Water")]);
+  await check([]);
+  assert.equal(asked.length, 1);
+  db.saveWants({ ...db.wants()!, online: false });
+  assert.ok(findings()!.canCheck);
+  await check([]);
+  assert.equal(asked.length, 1);
 });

@@ -173,7 +173,8 @@ async function check(wants: Wants, sources: Sources, busy: Set<string>, progress
   }
 
   const missing = [...known.values()].filter((j) => j.status === "open" && !groups.has(keyOf(j)));
-  const gone = missing.length ? await sources.gone(missing.flatMap((j) => j.sources.filter((s) => s.name === ONLINE).map((s) => s.ref)).filter(Boolean)).catch((e) => (console.error(e), new Set<string>())) : new Set<string>();
+  // With the online search switched off, nothing at all is sent to it.
+  const gone = missing.length && wants.online !== false ? await sources.gone(missing.flatMap((j) => j.sources.filter((s) => s.name === ONLINE).map((s) => s.ref)).filter(Boolean)).catch((e) => (console.error(e), new Set<string>())) : new Set<string>();
   for (const j of missing) if (j.sources.every((s) => gone.has(s.ref))) db.updateFound(j.id, { status: "closed" });
 
   const canOpen = (list: Rated[]) => list.filter((r) => !r.judged.hidden && !busy.has(siteOf(r.job.url))).sort(byBest);
