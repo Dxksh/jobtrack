@@ -64,6 +64,7 @@ It never submits an application for you.
 | Database | SQLite, through Node's built-in `node:sqlite` |
 | AI | Claude, through the Claude Code command line with all tools off |
 | PDF | LaTeX, compiled by Tectonic |
+| Mac app | Swift and WebKit, in one file |
 | Testing | Node's built-in test runner |
 
 ## 🚀 Quick start
@@ -89,7 +90,15 @@ Create `private/seed.json` in the same shape as [`seed/demo.json`](./seed/demo.j
 
 Git ignores both `private/` and `data/`.
 
-### 4. Settings
+### 4. Make it a Mac app
+
+```bash
+./mac/build.sh
+```
+
+Needs Xcode or its command line tools. It puts Jobtrack in the Applications folder in your home folder, with its own window and Dock icon. Opening it starts Jobtrack, and closing the window stops it. Job links still open in your browser. Run it again if you move this folder.
+
+### 5. Settings
 
 All optional.
 
@@ -101,7 +110,7 @@ All optional.
 | `TECTONIC` | Location of Tectonic, if it isn't on your PATH |
 | `JOBTRACK_BROWSER` | Set in `.env.local`. `Jobtrack.command` brings this browser forward instead of opening a new tab |
 
-### 5. Test
+### 6. Test
 
 ```bash
 npm test
