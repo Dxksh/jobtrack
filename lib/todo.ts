@@ -57,6 +57,23 @@ export function nextStep({ job, openQuestions, hasCv, flagged, pages }: JobState
   }
 }
 
+type Dated = Pick<Job, "stage" | "closes" | "assessBy" | "assessedOn" | "interviewAt">;
+/** The date that matters at this stage, or empty. */
+const dueOn = (j: Dated) => (j.stage === "To apply" ? j.closes : j.stage === "Assessment" && !j.assessedOn ? j.assessBy : j.stage === "Interview" ? j.interviewAt : "");
+const DUE: Partial<Record<Job["stage"], string>> = { "To apply": "Application closes", Assessment: "Assessment due", Interview: "Interview" };
+
+/** The line under Home's date: what's due next, and how many new jobs there are. Empty when there is nothing to say. */
+export function headline(jobs: Dated[], fresh: number, today: string): string {
+  const next = jobs.filter((j) => dueOn(j) >= today).sort((a, b) => dueOn(a).localeCompare(dueOn(b)))[0];
+  const parts: string[] = [];
+  if (next) {
+    const days = daysBetween(today, dueOn(next)), time = dueOn(next).slice(11, 16);
+    parts.push(`${DUE[next.stage]} ${days > 1 ? `in ${days} days` : `${days ? "tomorrow" : "today"}${time && ` at ${time}`}`}.`);
+  }
+  if (fresh) parts.push(`${fresh === 1 ? "One new job" : `${fresh} new jobs`} worth a look.`);
+  return parts.join(" ");
+}
+
 export function todos(states: JobState[], unconfirmed: number, today: string): Todo[] {
   const due = (j: Job) => (j.stage === "Interview" ? j.interviewAt : j.stage === "Assessment" ? (j.assessedOn ? "" : j.assessBy) : j.closes) || "9999";
   const list = [...states]

@@ -37,6 +37,7 @@
 - **📋 Saved answers** — keep answers to questions that keep coming up. Paste several at once, copy them while you apply, and get a warning if one names a different company.
 - **✅ To-do list** — each job shows its next step, with assessment deadlines and a nudge after two weeks without a reply.
 - **📊 Applications table** — see how far each job has got and its next date. Filter by stage or CV, search, and sort by any column.
+- **🌗 Light and dark** — follows your Mac until you press the button at the bottom of the menu, then remembers your choice.
 - **🔒 Local and private** — your data stays in a database on your Mac. Job postings and profile facts are sent to Claude. Your contact details and visa date aren't. The sponsor register is downloaded from GOV.UK, and job links and companies’ careers sites are opened directly from your Mac. Find jobs sends search words made from your roles and places, and the names of companies you pick, to the free [career-ops](https://github.com/career-ops-hq/career-ops) online search, never your name or profile. You can switch that off.
 
 It never submits an application for you.
@@ -50,10 +51,10 @@ It never submits an application for you.
 5. **Prepare** — draft notes for a video assessment or interview, and practise out loud.
 
 <p align="center">
-  <img src="docs/fit.png" width="410" alt="The fit check, with a visa check, matches and questions" />
-  <img src="docs/home.png" width="410" alt="The home page, with a to-do list and recent applications" />
-  <img src="docs/letter.png" width="410" alt="A cover letter, with the facts behind one paragraph shown at the side" />
-  <img src="docs/prepare.png" width="410" alt="Notes for a likely interview question, with a button to practise it" />
+  <img src="docs/fit.png" width="410" alt="The fit check, with ratings, matches and questions" />
+  <img src="docs/home.png" width="410" alt="The home page, with a to-do list and the day’s top jobs" />
+  <img src="docs/letter.png" width="410" alt="A cover letter in the dark look, with the facts behind one paragraph shown at the side" />
+  <img src="docs/prepare.png" width="410" alt="Notes for a likely interview question in the dark look, with a button to practise it" />
 </p>
 
 ## 🧱 Tech stack
@@ -158,6 +159,7 @@ lib/
   answers.ts          splits pasted answers and spots other company names
   todo.ts             next step for each job
   progress.ts         how far a job has got, and its next date
+  look.ts             shows light or dark before the page appears
   work.ts             fit checks, CV and letter writing in the background
   db.ts               SQLite tables and queries
 seed/                 the made-up demo profile

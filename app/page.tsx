@@ -8,13 +8,13 @@ import { lastDate } from "@/lib/progress";
 import { markAssessed, markChased } from "./actions";
 
 export default function Home() {
-  const { todo, recent, total, busy } = overview();
   const found = findings();
+  const { todo, line, recent, total, busy } = overview(found?.worth.filter((j) => j.when === "new today").length);
   return (
     <>
       {(busy || found?.running || found?.asked) && <Watch />}
       {isDue() && <StartCheck />}
-      <h1>{fullDay(today())}</h1>
+      <div><h1>{fullDay(today())}</h1>{line && <p className="lead">{line}</p>}</div>
       <section className="card">
         <h2>To do</h2>
         {todo.length === 0

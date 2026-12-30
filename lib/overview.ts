@@ -4,7 +4,7 @@ import * as db from "./db.ts";
 import { noVisaNeeded } from "./places.ts";
 import { register } from "./register.ts";
 import { findSponsor } from "./sponsors.ts";
-import { todos, type JobState } from "./todo.ts";
+import { headline, todos, type JobState } from "./todo.ts";
 import type { Cv, Fact, Job } from "./types.ts";
 import { appearsIn, visaView, type VisaView } from "./visa.ts";
 
@@ -34,7 +34,7 @@ export function visaCheck(job: Job): VisaView | null {
 }
 
 /** Everything the home page shows. A job in the to-do list is left out of the recent list. */
-export function overview() {
+export function overview(freshJobs = 0) {
   const jobs = db.jobs();
   const facts = db.facts();
   const cvs = db.cvs();
@@ -51,6 +51,7 @@ export function overview() {
   const listed = new Set(todo.map((t) => t.jobId));
   return {
     todo,
+    line: headline(jobs, freshJobs, today()),
     recent: jobs.filter((j) => !listed.has(j.id)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 4),
     total: jobs.length,
     busy: jobs.some((j) => j.busy),

@@ -1,15 +1,27 @@
 import Cocoa
 import WebKit
 
+/// Lies over the page where the title bar is. Without it the page would take the presses that move the window.
+final class TitleBar: NSView {
+  override func mouseDown(with event: NSEvent) {
+    guard event.clickCount == 2 else { window?.performDrag(with: event); return }
+    switch UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") {
+    case "None": break
+    case "Minimize": window?.performMiniaturize(nil)
+    default: window?.performZoom(nil)
+    }
+  }
+}
+
 /// Jobtrack in a window of its own. Starts the local server if it isn't running, and stops it again on quitting.
-final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
+final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WKScriptMessageHandler, NSWindowDelegate {
   private static let port = ProcessInfo.processInfo.environment["JOBTRACK_PORT"] ?? "4317"
   private let home = URL(string: "http://127.0.0.1:\(port)/")!
   private let folder = Bundle.main.object(forInfoDictionaryKey: "JobtrackFolder") as! String
-  private let navy = NSColor(srgbRed: 0x15 / 255, green: 0x28 / 255, blue: 0x3d / 255, alpha: 1)
 
   private var window: NSWindow!
   private var web: WKWebView!
+  private let titleBar = TitleBar()
   private var server: Process?
   /// Held open while the app runs. The server stops when it closes, so a crash can't leave one behind.
   private var lifeline: Pipe?
@@ -19,21 +31,24 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
   private var savedTo: [ObjectIdentifier: URL] = [:]
 
   func applicationDidFinishLaunching(_: Notification) {
-    web = WKWebView(frame: .zero)
+    let setup = WKWebViewConfiguration()
+    setup.userContentController.add(self, name: "look")
+    web = WKWebView(frame: .zero, configuration: setup)
     web.navigationDelegate = self
     web.uiDelegate = self
     web.allowsBackForwardNavigationGestures = true
-    web.underPageBackgroundColor = navy
 
     window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1320, height: 880),
-                      styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+                      styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
     window.title = "Jobtrack"
     window.titleVisibility = .hidden
     window.titlebarAppearsTransparent = true
-    window.backgroundColor = navy
     window.minSize = NSSize(width: 480, height: 480)
     window.isReleasedWhenClosed = false
+    window.delegate = self
     window.contentView = web
+    web.addSubview(titleBar)
+    prepare(zoom: 1)
     window.center()
     window.setFrameAutosaveName("Jobtrack")
     NSApp.mainMenu = menu()
@@ -53,6 +68,32 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
   func applicationDidBecomeActive(_: Notification) {
     if web?.url == home, !opening, !Calendar.current.isDateInToday(loadedOn) { web.reload() }
   }
+
+  // MARK: The look
+
+  /// Runs before each page shows: leaves room for the title bar, which the page runs up behind, and reports whether the page is light or dark.
+  private func prepare(zoom: Double) {
+    let height = window.frame.height - window.contentLayoutRect.height // Nothing in full screen.
+    titleBar.frame = NSRect(x: 0, y: web.isFlipped ? 0 : web.bounds.height - height, width: web.bounds.width, height: height)
+    titleBar.autoresizingMask = [.width, web.isFlipped ? .maxYMargin : .minYMargin]
+    let room = "document.documentElement.style.setProperty('--strip', '\(height / zoom)px');"
+    let scripts = web.configuration.userContentController
+    scripts.removeAllUserScripts()
+    scripts.addUserScript(WKUserScript(source: room + """
+      new MutationObserver(() => webkit.messageHandlers.look.postMessage(document.documentElement.dataset.look))
+        .observe(document.documentElement, { attributeFilter: ['data-look'] });
+      """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+    web.pageZoom = zoom
+    web.evaluateJavaScript(room)
+  }
+
+  /// Remembered so the app's own messages match the page they come before.
+  func userContentController(_: WKUserContentController, didReceive message: WKScriptMessage) {
+    if let look = message.body as? String { UserDefaults.standard.set(look, forKey: "look") }
+  }
+
+  func windowDidEnterFullScreen(_: Notification) { prepare(zoom: web.pageZoom) }
+  func windowDidExitFullScreen(_: Notification) { prepare(zoom: web.pageZoom) }
 
   // MARK: The server
 
@@ -129,12 +170,16 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
     let safe = { (s: String) in s.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;") }
     let plain = detail?.replacingOccurrences(of: "\u{1b}\\[[0-9;]*m", with: "", options: .regularExpression)
     let more = plain.map { "<p><a href='jobtrack:open'>Try again</a></p><pre>\(safe($0))</pre>" } ?? ""
+    let macIsDark = NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+    let look = UserDefaults.standard.string(forKey: "look") ?? (macIsDark ? "dark" : "light")
     web.loadHTMLString("""
-      <!DOCTYPE html><meta charset="utf-8"><title>Jobtrack</title><style>
-      body { margin: 0; min-height: 100vh; box-sizing: border-box; padding: 32px; display: grid; place-content: center; justify-items: center; gap: 12px; background: #15283d; color: #fff; font: 17px/1.5 "Avenir Next", sans-serif; text-align: center; }
-      h1 { margin: 0; font-size: 28px; font-weight: 600; } p { margin: 0; color: #d5e2ec; }
-      a { display: inline-block; margin: 8px; padding: 10px 24px; border-radius: 8px; background: #cdebf5; color: #15283d; font-weight: 600; text-decoration: none; }
-      pre { max-width: 80vw; max-height: 40vh; overflow: auto; white-space: pre-wrap; text-align: left; font-size: 13px; color: #d5e2ec; }
+      <!DOCTYPE html><html class="\(look == "dark" ? "dark" : "light")"><meta charset="utf-8"><title>Jobtrack</title><style>
+      html { --base: #d3e2ed; --ink: #10243a; --soft: #34495d; --main: #0a5a8c; --onmain: #fff; background: var(--base); }
+      .dark { --base: #0b1a2b; --ink: #f3f8fc; --soft: #c6d5e2; --main: #8fd3ea; --onmain: #0b2136; }
+      body { margin: 0; min-height: 100vh; box-sizing: border-box; padding: 32px; display: grid; place-content: center; justify-items: center; gap: 12px; color: var(--ink); font: 17px/1.5 -apple-system, sans-serif; text-align: center; }
+      h1 { margin: 0; font-size: 28px; } p { margin: 0; color: var(--soft); }
+      a { display: inline-block; margin: 8px; padding: 10px 24px; border-radius: 22px; background: var(--main); color: var(--onmain); font-weight: 600; text-decoration: none; }
+      pre { max-width: 80vw; max-height: 40vh; overflow: auto; white-space: pre-wrap; text-align: left; font-size: 13px; color: var(--soft); }
       </style><h1>\(safe(title))</h1><p>\(safe(text))</p>\(more)
       """, baseURL: nil)
   }
@@ -208,9 +253,9 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
   // MARK: Menus
 
   @objc private func reloadPage() { if web.url.map(isOurs) == true { web.reload() } else { open() } }
-  @objc private func actualSize() { web.pageZoom = 1 }
-  @objc private func zoomIn() { web.pageZoom = min(web.pageZoom + 0.1, 2) }
-  @objc private func zoomOut() { web.pageZoom = max(web.pageZoom - 0.1, 0.5) }
+  @objc private func actualSize() { prepare(zoom: 1) }
+  @objc private func zoomIn() { prepare(zoom: min(web.pageZoom + 0.1, 2)) }
+  @objc private func zoomOut() { prepare(zoom: max(web.pageZoom - 0.1, 0.5)) }
 
   private func menu() -> NSMenu {
     func item(_ title: String, _ action: Selector?, _ key: String = "", _ flags: NSEvent.ModifierFlags = .command, to target: AnyObject? = nil) -> NSMenuItem {
