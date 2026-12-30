@@ -34,7 +34,7 @@ const MOST_OTHER_LINKS = 2;
 /** A job that comes back sooner than this has only moved. */
 const RELISTED_AFTER_DAYS = 14;
 /** Postings Claude reads in one check. */
-const MOST_READ = 15;
+const MOST_READ = 30;
 /** What Claude's part of the check is called when it goes wrong. */
 export const CLAUDE = "Claude’s reading";
 /** Jobs he has finished with are kept this long after they were last listed, to notice when one is listed again. */
@@ -88,12 +88,12 @@ function gather(wants: Wants) {
     const { match, close } = findSponsor(employer, list.sponsors);
     return match ? "listed" : close.length ? "unsure" : "missing";
   };
-  const about = (employer: string): About => ({ visaEnds, graduated, today: today(), rules: companyOf(employer)?.rules ?? [], favourite: anyOn ? !!companyOf(employer)?.on : null });
+  const about = ({ company: employer, sources, openOn }: FoundJob): About => ({ onOwnSite: sources.some((s) => s.name === CAREERS_SITE) && !!openOn && daysBetween(openOn, today()) <= STILL_OPEN_DAYS, visaEnds, graduated, today: today(), rules: companyOf(employer)?.rules ?? [], favourite: anyOn ? !!companyOf(employer)?.on : null });
   return {
     /** One of his companies has one name however a source writes it, so a job from two sources is still one job. */
     keyOf: (job: Named) => keyOf({ ...job, company: companyOf(job.company)?.name ?? job.company }),
     rate(job: FoundJob): Rated | null {
-      const judged = judge(job, wants, about(job.company));
+      const judged = judge(job, wants, about(job));
       if ("dropped" in judged) return null;
       if (!registered.has(job.company)) registered.set(job.company, onRegister(job.company));
       const listed = registered.get(job.company)!;

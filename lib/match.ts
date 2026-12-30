@@ -60,7 +60,10 @@ const ROLES: RoleRule[] = [
   { name: "finance", grade: 0.85, sponsorPay: SPONSOR_PAY.least, typed: /\b(financ\w+|quant\w*|trading|invest\w+|banking)\b/i,
     title: both("quant(?:s|itative)?|financ\\w+|risk|trading|trade|markets|investments?|treasury|credit|pricing|portfolio|funds?|asset management", `${BUILDS}|technolog\\w+|${EARLY}`),
     not: SELLING, posting: (text) => /\b(python|sql)\b/i.test(text) },
-  { name: "technology", grade: 1, sponsorPay: SPONSOR_PAY.least, typed: /\b(software|technology|consult\w*|it|digital)\b/i, not: SELLING, title: both("technology|tech|digital|it|information technology|cyber\\w*|cloud", EARLY) },
+  // Architects are seldom juniors, so the title has to say it is for one.
+  { name: "architecture", grade: 1, sponsorPay: SPONSOR_PAY.consultant, typed: /\b(software|technology|consult\w*|it|digital|architect\w*)\b/i, not: SELLING,
+    title: both("(?:enterprise|solutions?|technology|technical|cloud|data|it|digital|systems?|software|security|business) architect(?:s|ure)?", `${EARLY}|junior`) },
+  { name: "technology", grade: 1, sponsorPay: SPONSOR_PAY.least, typed: /\b(software|technology|consult\w*|it|digital)\b/i, not: SELLING, title: both("technology|tech|digital|it|information (?:technology|systems)|enterprise (?:systems|applications|platforms)|cyber\\w*|cloud", EARLY) },
 ];
 /** A scheme that may cover several jobs, so the title says little. */
 const EARLY_CAREERS = /\b(graduate|grad)\b.*\b(programme|program|scheme|rotation\w*|academy|trainee\w*|analyst)\b|\b(programme|program|scheme)\b.*\bgraduates?\b|\b(analyst|rotational|future talent) (programme|program|scheme)\b|\boff.?cycle\b|\bsummer (analyst|intern\w*)\b|\bearly careers?\b|\bnew grads?\b|\bgraduates? 20\d\d\b|\b20\d\d graduates?\b/i;
@@ -119,7 +122,7 @@ function monthsOf(text: string): number {
 }
 
 const INTERN = /\bintern(ship)?s?\b|\bplacement\b|\boff.?cycle\b|\bsummer (analyst|associate)\b/i;
-const SCHEME = /\bgraduates?\b|\bgrad (programme|program|scheme)\b|\b(analyst|rotational) (programme|program|scheme)\b|\bearly careers? (programme|program|scheme)\b/i;
+const SCHEME = /\bgraduates?\b|\bnew grads?\b|\bgrad (programme|program|scheme)\b|\b(analyst|rotational) (programme|program|scheme)\b|\bearly careers? (programme|program|scheme)\b/i;
 const SCHEME_WORDS = /\b(programme|program|scheme|rotation\w*)\b/i;
 const FIXED = /\bfixed[- ]term\b|\bftc\b|\bmaternity cover\b|\btemporary\b/i;
 
@@ -165,12 +168,18 @@ const LONG_OPEN_DAYS = 90;
 const OLD_DAYS = 180;
 const TOO_OLD_DAYS = 365;
 
-/** `visaEnds` is empty when he needs no visa, and `graduated` is 0 when it isn't known. */
-export type About = { visaEnds: string; graduated: number; today: string; rules: CompanyRule[]; favourite?: boolean | null };
+/** Jobs that open every year. */
+const YEARLY = /\b(graduates?|grads?|intern(?:ship)?s?|early careers?)\b/i;
+
+/** `visaEnds` is empty when he needs no visa, `graduated` is 0 when it isn't known, and `onOwnSite` is whether the company's own site lists the job now. */
+export type About = { visaEnds: string; graduated: number; today: string; rules: CompanyRule[]; favourite?: boolean | null; onOwnSite?: boolean };
 
 export function judge(job: Pick<FoundJob, "title" | "places" | "type" | "pay" | "posted" | "posting">, wants: Wants, about: About): Judged | Dropped {
   const { title, posting: text } = job;
-  const age = job.posted ? daysBetween(job.posted, about.today) : 0;
+  const listed = job.posted ? daysBetween(job.posted, about.today) : 0;
+  // Some companies open the same page again every year, so its date says nothing about this year's job.
+  const reused = !!about.onOwnSite && listed > OLD_DAYS && YEARLY.test(title);
+  const age = reused ? 0 : listed;
   if (age > TOO_OLD_DAYS) return { dropped: "old" };
   if (tooSenior(title)) return { dropped: "senior" };
   const role = roleOf(title, text, wants.roles);
@@ -197,6 +206,7 @@ export function judge(job: Pick<FoundJob, "title" | "places" | "type" | "pay" | 
   const matters = needsVisa && place.uk !== false && !endsInTime;
   const warnings: Warning[] = [];
   const old = age > OLD_DAYS;
+  if (reused) warnings.push({ say: `This page was first put up in ${month(job.posted)}. It’s still on their site, but check which year it’s for.` });
   // Schemes are often open for months. Other jobs seldom are.
   if (text && age > (kind?.name === "scheme" ? OLD_DAYS : LONG_OPEN_DAYS)) warnings.push({ say: `It’s been listed since ${month(job.posted)}, which can mean they aren’t really hiring.` });
   else if (old) warnings.push({ say: `It was posted in ${month(job.posted)}, so it may have closed.` });

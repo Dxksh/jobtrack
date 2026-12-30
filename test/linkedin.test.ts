@@ -26,6 +26,7 @@ test("it searches for his kind of roles, one place abroad, and the companies tha
     { keywords: "graduate software engineer", location: "United Kingdom" },
     { keywords: "graduate technology consultant", location: "United Kingdom" },
   ]);
+  assert.ok(linkedInSearches({ ...wants, roles: ["Enterprise architecture"] }, []).some((s) => s.keywords === "graduate enterprise architecture" && s.location === "United Kingdom"));
   assert.deepEqual(linkedInSearches({ ...wants, roles: ["Beekeeper"], places: ["Leeds"] }, []), [{ keywords: "graduate Beekeeper", location: "United Kingdom" }]);
 });
 

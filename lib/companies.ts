@@ -8,7 +8,7 @@ type Named = Pick<Company, "name" | "also">;
 export const namesOf = (c: Named) => [c.name, ...(c.also ?? [])];
 
 /** Words that can follow a company's name without making it another company. */
-const EXTRA = new Set("holdings international services company co corporation corp europe emea global united kingdom london bank digital technology technologies solutions consulting careers and".split(" "));
+const EXTRA = new Set("holdings international services company co corporation corp europe emea global united kingdom london bank digital technology technologies solutions consulting careers web aws and".split(" "));
 
 /** "Goldman Sachs" is "Goldman Sachs International", but a one-word name such as "Wise" has to be nearly the whole name. */
 export const isCompany = (c: Named, employer: string) => {

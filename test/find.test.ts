@@ -288,6 +288,7 @@ test("a company is known by its names, but not by another company’s", () => {
   for (const name of ["Ashlar Rail", "Ashlar Rail Group plc", "Ashlar Rail Asset Management", "AshlarRail"]) assert.ok(isCompany(acme, name), name);
   for (const name of ["Ashlar", "Rail Ashlar", ""]) assert.ok(!isCompany(acme, name), name);
   assert.ok(isCompany({ name: "Tidewell" }, "Tidewell Holdings (UK) Ltd"));
+  assert.ok(isCompany({ name: "Tidewell" }, "Tidewell Web Services"));
   assert.ok(!isCompany({ name: "Tidewell" }, "Tidewell Water"));
 });
 
@@ -397,13 +398,13 @@ test("a job is read once, and again only when its posting is rewritten", async (
   assert.deepEqual(sentToClaude, []);
 });
 
-test("Claude reads at most 15 jobs a check, never hidden ones, and the best first", async () => {
-  const many = Array.from({ length: 18 }, (_, i) => listed(`Graduate Software Engineer ${"ABCDEFGHIJKLMNOPQR"[i]}`, `Firm ${i}`));
+test("Claude reads at most 30 jobs a check, never hidden ones, and the best first", async () => {
+  const many = Array.from({ length: 33 }, (_, i) => listed(`Graduate Software Engineer Team${i}`, `Firm ${i}`));
   const hidden = listed("Graduate Software Engineer Z", "Firm Z");
   const soon = listed("Graduate Software Engineer Soon", "Firm S");
   await check([...many, hidden, soon], { [hidden.title]: words(hidden.title, "Applicants must be British citizens."), [soon.title]: words(soon.title, `Closing date: ${addDays(today(), 5)}`) });
   assert.equal(findings()!.hidden.length, 1);
-  assert.equal(sentToClaude.length, 15);
+  assert.equal(sentToClaude.length, 30);
   assert.equal(sentToClaude[0], soon.title);
   assert.ok(!sentToClaude.includes(hidden.title));
 });

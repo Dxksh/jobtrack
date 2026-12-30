@@ -215,3 +215,23 @@ test("a job listed for months says so, but a scheme gets longer", () => {
 test("a job that prefers UAE Nationals goes after the others", () => {
   assert.equal(kept({ title: "Graduate Software Engineer (UAE Nationals Preferred)" }).lower, true);
 });
+
+test("architecture schemes count as technology, but only for juniors and never buildings", () => {
+  const role = (title: string) => roleOf(title, "", ["Technology consultant"])?.name ?? null;
+  for (const t of ["Enterprise Architecture Graduate Programme", "Graduate Solutions Architect", "Associate Solutions Architect"]) assert.equal(role(t), "architecture", t);
+  for (const t of ["Solutions Architect", "Graduate Architect", "Graduate Landscape Architect"]) assert.equal(role(t), null, t);
+  assert.equal(role("Enterprise Systems Graduate"), "technology");
+});
+
+test("a graduate page a company reuses every year isn't thrown away for its date", () => {
+  const seen = (title: string, onOwnSite: boolean) => judge({ ...job(), title, posted: "2021-07-01", posting: "Build software." }, WANTS, { ...ABOUT, onOwnSite });
+  const reused = seen("Software Engineer, New Grad", true) as Judged;
+  assert.deepEqual([reused.lower, reused.kind?.label, reused.warnings.map((w) => w.say)], [false, "Graduate job", ["This page was first put up in July 2021. It’s still on their site, but check which year it’s for."]]);
+  assert.deepEqual(seen("Software Engineer, New Grad", false), { dropped: "old" });
+  assert.deepEqual(seen("Software Engineer", true), { dropped: "old" });
+});
+
+test("a part of London is London", () => {
+  assert.equal(placeOf(["Canary Wharf, 1 Churchill Place"], ["London"])?.grade, 1);
+  assert.equal(placeOf(["Stratford-upon-Avon, Canada"], ["London"]), null);
+});

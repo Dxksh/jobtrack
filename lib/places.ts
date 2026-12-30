@@ -55,6 +55,8 @@ const GRADE = { first: 1, named: 0.9, remoteUk: 0.9, remoteAnywhere: 0.8, restOf
 /** `grade` is null when it isn't clear where the job is, and so is `uk` when that could be anywhere. */
 export type Place = { name: string; grade: number | null; uk: boolean | null };
 
+/** Parts of London that job sites give without saying London. */
+const IN_LONDON = /\b(canary wharf|city of london|canada square|shoreditch|hammersmith)\b/;
 const key = (s: string) => flat(s).replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
 /** The place he'd like best out of those the job offers, or null when he hasn't listed any of them. */
@@ -84,7 +86,8 @@ export function placeOf(places: string[], wanted: string[]): Place | null {
       if (country === "unknown" && wants.some((w) => w.remoteAnywhere)) return { name, grade: ANY_REGION.test(s) ? GRADE.remoteAnywhere : GRADE.remoteSomewhere, uk: null };
       if (country === "unknown" && !ANY_REGION.test(s) && wants.some((w) => w.remoteUk)) return { name, grade: null, uk: null };
     }
-    const city = cities.find((c) => ` ${key(name)} `.includes(` ${c.name} `) && !(c.inUk && isNamesake(name, c.name)));
+    const full = `${key(name)}${IN_LONDON.test(s) && country === "uk" && !/\blondon\b/.test(s) ? " london" : ""}`;
+    const city = cities.find((c) => ` ${full} `.includes(` ${c.name} `) && !(c.inUk && isNamesake(name, c.name)));
     if (city) return { name, grade: city.grade, uk: city.inUk || country === "uk" ? true : country === "abroad" ? false : null };
     if (country === "uk") {
       if (REMOTE.test(s)) return null;

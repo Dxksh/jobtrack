@@ -127,6 +127,8 @@ const OFFERS = [
   /\bsponsorship(?:\s+(?!if|who|not)[\w'/-]+){0,6}?\s+(?:available|offered|provided|possible|supported)\b/,
   /\bsponsorship\b[^.]{0,20}[:–-]\s*yes\b/,
 ];
+/** What every sponsored visa depends on, so saying it isn't a doubt. */
+const ALWAYS = /\b(?:if|where|provided|providing|subject to)\b[^.;]{0,80}?\b(?:home office|eligibility|immigration)\b(?:['’]s)?|\bif your (?:current )?right to work is (?:temporary|limited|time[- ]limited)\b/g;
 const MAYBE = /\b(might|if|considered|consider|case[- ]by[- ]case|exceptional|some|certain|depending|where)\b/;
 
 export type Sponsorship = { says: "offers" | "refuses" | "unclear" | "silent"; quote: string };
@@ -141,7 +143,7 @@ export function sponsorship(text: string): Sponsorship {
     const before = s;
     for (const r of REFUSALS) s = s.replace(r, " ");
     if (s !== before) quotes.refuses ??= quote;
-    if (OFFERS.some((r) => r.test(s))) quotes[MAYBE.test(s) || MAY.test(quote) ? "unclear" : "offers"] ??= quote;
+    if (OFFERS.some((r) => r.test(s))) quotes[MAYBE.test(s.replace(ALWAYS, " ")) || MAY.test(quote) ? "unclear" : "offers"] ??= quote;
     else if (s === before && about) quotes.unclear ??= quote;
   }
   if (quotes.refuses && quotes.offers) return { says: "unclear", quote: quotes.refuses };

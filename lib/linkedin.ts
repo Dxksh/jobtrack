@@ -12,7 +12,7 @@ export type LinkedInSearch = { keywords: string; location: string; companyName?:
 
 /** At $0.40 for 1,000 jobs, a full day costs about 9 cents, which stays inside the $5 a month Apify gives free. */
 const MOST_JOBS = 200;
-const MOST_SEARCHES = 7;
+const MOST_SEARCHES = 8;
 const MOST_COMPANIES = 25;
 /** Stops a search if the tool's price ever goes up. */
 const MOST_DOLLARS_A_SEARCH = 0.04;
@@ -30,6 +30,7 @@ const BY_ROLE: [RegExp, string][] = [
   [/\bconsult/i, "graduate technology consultant"],
   [/\b(ai|artificial intelligence|machine learning|ml)\b/i, "graduate AI engineer"],
   [/\b(data|analytics|business analy\w*)\b/i, "graduate data analyst"],
+  [/\barchitect|\benterprise\b/i, "graduate enterprise architecture"],
   [/\bproduct\b/i, "graduate product analyst"],
 ];
 /** Titles nobody searching for these would want. They're left out before they cost anything. */
