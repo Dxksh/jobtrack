@@ -56,7 +56,7 @@ export function ApplicationsTable({ rows, cvNames, initialStage, today }: { rows
             {cvNames.map((n) => <option key={n}>{n}</option>)}
           </select>
         </div>
-        <div className="tablewrap">
+        <div className="tablewrap"><div className="scroll">
           <table>
             <thead>
               <tr>
@@ -106,7 +106,7 @@ export function ApplicationsTable({ rows, cvNames, initialStage, today }: { rows
               <button type="button" className="text" onClick={() => { setStageFilter(""); setQuery(""); setCv(""); }}>Clear filters</button>
             </p>
           )}
-        </div>
+        </div></div>
       </section>
     </>
   );

@@ -54,8 +54,9 @@ function FoundCard({ job, short = false, ...act }: { job: Card; short?: boolean 
       <div>
         <div>
           <h3>{job.title}</h3>
-          <p className="sub">{(short ? [job.company, job.place, job.closes && `closes ${shortDay(job.closes)}`] : [job.company, job.favourite && "on your company list", job.when]).filter(Boolean).join(", ")}</p>
+          <p className="sub">{short ? job.company : [job.company, job.favourite && "on your company list", job.when].filter(Boolean).join(", ")}</p>
         </div>
+        {short && <ul className="facts"><li>{job.place}</li>{job.closes && <li>Closes {shortDay(job.closes)}</li>}</ul>}
         {!short && (
           <dl>
             <div><dt>Place</dt><dd>{job.place}</dd></div>

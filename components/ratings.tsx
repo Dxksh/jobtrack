@@ -7,7 +7,7 @@ function Mark({ match }: { match: Match }) {
   return (
     <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6">
       {match === "yes"
-        ? <><circle cx="8" cy="8" r="7" fill="currentColor" stroke="none" /><path d="M4.8 8.2l2.2 2.2 4.2-4.6" stroke="#fff" strokeWidth="1.8" /></>
+        ? <><circle cx="8" cy="8" r="7" fill="currentColor" stroke="none" /><path d="M4.8 8.2l2.2 2.2 4.2-4.6" strokeWidth="1.8" /></>
         : <><circle cx="8" cy="8" r="6.2" />{match !== "no" && <path d="M8 1.8a6.2 6.2 0 0 1 0 12.4z" fill="currentColor" stroke="none" />}</>}
     </svg>
   );
@@ -28,13 +28,13 @@ export const Needs = ({ wants }: { wants: Want[] }) => (
   </ul>
 );
 
-const AROUND = 2 * Math.PI * 33;
+const AROUND = 2 * Math.PI * 38;
 const Ring = ({ score, name }: { score: number; name: string }) => (
   <div>
     <div className="ring">
-      <svg aria-hidden="true" width="76" height="76" viewBox="0 0 76 76">
-        <circle cx="38" cy="38" r="33" />
-        <circle cx="38" cy="38" r="33" strokeDasharray={`${(AROUND * score) / 100} ${AROUND}`} transform="rotate(-90 38 38)" />
+      <svg aria-hidden="true" width="88" height="88" viewBox="0 0 88 88">
+        <circle cx="44" cy="44" r="38" />
+        <circle cx="44" cy="44" r="38" strokeDasharray={`${(AROUND * score) / 100} ${AROUND}`} transform="rotate(-90 44 44)" />
       </svg>
       <b>{score}</b>
     </div>
@@ -44,7 +44,7 @@ const Ring = ({ score, name }: { score: number; name: string }) => (
 
 import type { Rating } from "@/lib/find";
 
-/** The navy panel. `children` goes under the rings. */
+/** The two rings beside a job. `children` goes under the rings. */
 export function Ratings({ rating: { profile, preferences, label }, children }: { rating: Rating; children?: React.ReactNode }) {
   return (
     <div className="ratings">

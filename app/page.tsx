@@ -14,11 +14,11 @@ export default function Home() {
     <>
       {(busy || found?.running || found?.asked) && <Watch />}
       {isDue() && <StartCheck />}
-      <div className="title"><h1>Home</h1><p>{fullDay(today())}</p></div>
-      <section className="list">
+      <h1>{fullDay(today())}</h1>
+      <section className="card">
         <h2>To do</h2>
         {todo.length === 0
-          ? <p className="card sub">{total ? "Nothing to do right now." : <span>Nothing to do yet. <Link href="/add">Add a job</Link> to start.</span>}</p>
+          ? <p className="sub">{total ? "Nothing to do right now." : <span>Nothing to do yet. <Link href="/add">Add a job</Link> to start.</span>}</p>
           : (
             <ul className="rows">
               {todo.map((t) => (
@@ -42,10 +42,10 @@ export default function Home() {
           {!found.running && found.worth.length === 0 && <p className="card sub">Nothing worth a look right now.</p>}
         </section>
       )}
-      <section className="list">
+      <section className="card">
         <div className="head"><h2>Recent applications</h2>{total > 0 && <Link className="text" href="/applications">See all</Link>}</div>
         {recent.length === 0
-          ? <p className="card sub">{total ? "Your jobs are all in the to-do list." : "Jobs you’ve applied for will show here."}</p>
+          ? <p className="sub">{total ? "Your jobs are all in the to-do list." : "Jobs you’ve applied for will show here."}</p>
           : (
             <ul className="rows recent">
               {recent.map((j) => (
