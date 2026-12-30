@@ -7,8 +7,8 @@ import { countryOf } from "./places.ts";
 
 export type Search = { query: string; candidate_country?: string; employers?: string[]; per_employer?: number };
 export const ONLINE = "career-ops online search";
-/** A job as a source lists it. `ref` is the source's own name for it, and `from` is the source. */
-export type Listed = { from: string; title: string; company: string; places: string[]; url: string; ref: string; type: string; pay: string; posted: string };
+/** A job as a source lists it. `ref` is the source's own name for it, and `from` is the source. A few sources give the whole posting too. */
+export type Listed = { from: string; title: string; company: string; places: string[]; url: string; ref: string; type: string; pay: string; posted: string; posting?: string };
 
 const ADDRESS = "https://mcp.career-ops.org/mcp";
 const TIMEOUT_MS = 10_000;

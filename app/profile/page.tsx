@@ -6,6 +6,7 @@ import { AddFact, FactRow } from "@/components/facts";
 import { WantsForm } from "@/components/wants-form";
 import { asLines, coverage } from "@/lib/companies";
 import * as db from "@/lib/db";
+import { hasLinkedInKey } from "@/lib/find";
 
 export const metadata: Metadata = { title: "Profile" };
 
@@ -48,7 +49,7 @@ export default async function Profile({ searchParams }: PageProps<"/profile">) {
           })}
         </div>
         <div>
-          <WantsForm wants={wants} companies={companies} covered={covered} key={JSON.stringify([wants, companies])} />
+          <WantsForm wants={wants} companies={companies} covered={covered} linkedInKey={hasLinkedInKey()} key={JSON.stringify([wants, companies])} />
           <form action={saveVisa} className="card" key={JSON.stringify(visa)}>
             <div><h2>Right to work</h2><p className="sub">Used for the visa check. It stays on your Mac and isn’t sent to Claude. Leave the date empty if you don’t have a visa.</p></div>
             <label>Visa<input name="name" defaultValue={visa?.name} placeholder="Graduate visa" /></label>

@@ -38,7 +38,7 @@
 - **✅ To-do list** — each job shows its next step, with assessment deadlines and a nudge after two weeks without a reply.
 - **📊 Applications table** — see how far each job has got and its next date. Filter by stage or CV, search, and sort by any column.
 - **🌗 Light and dark** — follows your Mac until you press the button at the bottom of the menu, then remembers your choice.
-- **🔒 Local and private** — your data stays in a database on your Mac. Job postings and profile facts are sent to Claude. Your contact details and visa date aren't. The sponsor register is downloaded from GOV.UK, and job links and companies’ careers sites are opened directly from your Mac. Find jobs sends search words made from your roles and places, and the names of companies you pick, to the free [career-ops](https://github.com/career-ops-hq/career-ops) online search, never your name or profile. You can switch that off.
+- **🔒 Local and private** — your data stays in a database on your Mac. Job postings and profile facts are sent to Claude. Your contact details and visa date aren't. The sponsor register is downloaded from GOV.UK, and job links and companies’ careers sites are opened directly from your Mac. Find jobs sends search words made from your roles and places, and the names of companies you pick, to the free [career-ops](https://github.com/career-ops-hq/career-ops) online search, never your name or profile. You can switch that off. With an Apify key, it also searches LinkedIn’s public job pages once a day, and sends Apify the same kind of search words, places and company names. It never uses a LinkedIn login. LinkedIn’s terms don’t allow this kind of collecting, so it’s off unless you add a key.
 
 It never submits an application for you.
 
@@ -111,6 +111,7 @@ All optional.
 | `JOBTRACK_DATA` | Folder for the database. Default: `data` |
 | `JOBTRACK_SAVE_TO` | Set in `.env.local`, in quotes. Full path of a folder to save finished PDFs in, instead of downloading them |
 | `TECTONIC` | Location of Tectonic, if it isn't on your PATH |
+| `APIFY_TOKEN` | Set in `.env.local`. Your own [Apify](https://apify.com) key, for searching LinkedIn through [this tool](https://apify.com/valig/linkedin-jobs-scraper). Jobtrack takes at most 200 jobs a day, about 9 cents |
 | `JOBTRACK_BROWSER` | Set in `.env.local`. `Jobtrack.command` brings this browser forward instead of opening a new tab |
 
 ### 6. Test
@@ -150,6 +151,7 @@ lib/
   boards.ts           reads a job from the careers system it was posted on
   companies.ts        the companies you would most like to work for
   online.ts           asks the career-ops online search
+  linkedin.ts         searches LinkedIn through Apify, if there is a key
   listings.ts         reads the jobs on companies’ own careers sites
   searches.ts         turns what you want into searches
   match.ts            decides which found jobs fit, and why one is hidden

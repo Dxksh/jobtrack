@@ -282,4 +282,4 @@ function records<T extends { id: string }>(table: "companies" | "found" | "check
 }
 export const { all: companies, add: addCompany, update: updateCompany } = records<Company>("companies", "company");
 export const { all: foundJobs, add: addFound, update: updateFound, remove: deleteFound } = records<FoundJob>("found", "job");
-export const { last: lastCheck, add: addCheck, update: updateCheck } = records<Check>("checks", "run");
+export const { all: checks, last: lastCheck, add: addCheck, update: updateCheck } = records<Check>("checks", "run");

@@ -1,9 +1,10 @@
 import { now, shortDay, today, daysBetween } from "./dates.ts";
 import * as db from "./db.ts";
 import { siteOf } from "./boards.ts";
-import { isCompany, namesOf } from "./companies.ts";
+import { coverage, isCompany, namesOf } from "./companies.ts";
 import { graduationYear, judge, type About, type Judged, type Warning } from "./match.ts";
 import { CAREERS_SITE, readListings } from "./listings.ts";
+import { LINKEDIN, linkedInSearches, searchLinkedIn } from "./linkedin.ts";
 import { noLongerListed, ONLINE, searchOnline, type Listed } from "./online.ts";
 import { countryOf, placeOf } from "./places.ts";
 import { askPublic, LinkError, readLink } from "./posting.ts";
@@ -38,6 +39,8 @@ const MOST_READ = 15;
 export const CLAUDE = "Claude’s reading";
 /** Jobs he has finished with are kept this long after they were last listed, to notice when one is listed again. */
 const FORGET_AFTER_DAYS = 180;
+/** LinkedIn can't be asked whether a job is still there, so one seen only there counts as closed after this long. */
+const LINKEDIN_LASTS_DAYS = 30;
 
 // Preparing
 
@@ -106,6 +109,8 @@ export type Sources = {
   /** The jobs companies list on their own careers sites, and why any couldn't be read. */
   listings: (companies: Company[], busy: Set<string>, onProgress: (done: number, total: number) => void) => ReturnType<typeof readListings>;
   search: (wants: Wants, onProgress: (done: number, total: number) => void) => Promise<{ jobs: Listed[]; error: string }>;
+  /** `skip` holds the LinkedIn jobs already found, and `hours` is how far back to look. */
+  linkedIn: (wants: Wants, skip: string[], hours: number, onProgress: (done: number, total: number) => void) => Promise<{ jobs: Listed[]; error: string }>;
   /** Which of these references have been taken down. */
   gone: (refs: string[]) => Promise<Set<string>>;
   register: () => Promise<void>;
@@ -118,6 +123,7 @@ const pause = () => new Promise<void>((done) => setTimeout(done, SAME_SITE_GAP_M
 const REAL: Sources = {
   listings: (companies, busy, onProgress) => readListings(companies, LISTING_WORDS, today(), { ask: askPublic, wait: pause }, busy, onProgress),
   search: (wants, onProgress) => (wants.online === false ? Promise.resolve({ jobs: [], error: "" }) : searchOnline(searchesFor(wants, db.companies().filter((c) => c.on).flatMap(namesOf)), { onProgress })),
+  linkedIn: (wants, skip, hours, onProgress) => searchLinkedIn(linkedInSearches(wants, coverage(db.companies()).searchOnly), { skip, hours, onProgress }),
   gone: noLongerListed, register: refreshRegister, read: readLink,
   wait: pause,
   compare: (jobs, onRead) => readJobs(jobs, db.entries(), db.facts(), onRead),
@@ -125,7 +131,13 @@ const REAL: Sources = {
 
 const running = () => db.lastCheck()?.finishedAt === "";
 const readDirectly = () => db.companies().filter((c) => c.on && c.boards?.length);
-const canCheck = () => { const w = db.wants(); return !!w && (w.online !== false || readDirectly().length > 0); };
+export const hasLinkedInKey = () => !!process.env.APIFY_TOKEN;
+const usesLinkedIn = (w: Wants) => w.linkedIn !== false && hasLinkedInKey();
+/** When LinkedIn was last searched without a problem. */
+const linkedInAt = () => db.checks().filter((c) => c.sources.some((s) => s.name === LINKEDIN && !s.error)).at(-1)?.startedAt ?? "";
+/** Back to the last search, with a little overlap: at least a day, and at most a week. */
+const hoursSince = (at: string) => (at ? Math.min(168, Math.max(24, Math.ceil((Date.now() - new Date(at).getTime()) / 3_600_000) + 2)) : 168);
+const canCheck = () => { const w = db.wants(); return !!w && (w.online !== false || usesLinkedIn(w) || readDirectly().length > 0); };
 export const isDue = () => canCheck() && db.lastCheck()?.startedAt.slice(0, 10) !== today();
 
 /** Starts a check in the background, unless one is running. */
@@ -150,18 +162,24 @@ export async function runCheck(sources = REAL): Promise<void> {
 
 async function check(wants: Wants, sources: Sources, busy: Set<string>, progress: (p: Partial<Check>) => void): Promise<Partial<Check>> {
   // An old or missing register is shown as such, so a failed download never stops the check.
-  const parts = { online: [0, 0], direct: [0, 0] };
+  const parts = { online: [0, 0], direct: [0, 0], linkedIn: [0, 0] };
+  const sumOf = (i: 0 | 1) => Object.values(parts).reduce((sum, p) => sum + p[i], 0);
   const show = (part: keyof typeof parts) => (done: number, total: number) => {
     parts[part] = [done, total];
-    progress({ step: "search", done: parts.online[0] + parts.direct[0], total: parts.online[1] + parts.direct[1] });
+    progress({ step: "search", done: sumOf(0), total: sumOf(1) });
   };
-  const [{ jobs: online, error }, direct] = await Promise.all([
+  // It costs a little each time, so once a day is enough.
+  const lastLinkedIn = linkedInAt();
+  const askLinkedIn = usesLinkedIn(wants) && lastLinkedIn.slice(0, 10) !== today();
+  const onLinkedIn = askLinkedIn ? db.foundJobs().flatMap((j) => j.sources.filter((s) => s.name === LINKEDIN).map((s) => s.ref)) : [];
+  const [{ jobs: online, error }, direct, linkedIn] = await Promise.all([
     sources.search(wants, show("online")),
     sources.listings(readDirectly(), busy, show("direct")),
+    askLinkedIn ? sources.linkedIn(wants, onLinkedIn, hoursSince(lastLinkedIn), show("linkedIn")) : null,
     db.visa()?.ends ? sources.register().catch((e) => console.error(e)) : null,
   ]);
 
-  const jobs = [...direct.jobs, ...online];
+  const jobs = [...direct.jobs, ...online, ...(linkedIn?.jobs ?? [])];
   const { keyOf, rate } = gather(wants);
   const known = new Map(db.foundJobs().map((j) => [keyOf(j), j]));
   const applied = db.jobs();
@@ -174,7 +192,7 @@ async function check(wants: Wants, sources: Sources, busy: Set<string>, progress
     // The app has to answer him while it sorts through thousands.
     if (++sorted % 200 === 0) await new Promise(setImmediate);
     const old = known.get(key);
-    if (old) db.updateFound(old.id, { lastSeen: today(), ...listedAgain(old, group, wants), ...(isListedNow(group) && { openOn: today() }) });
+    if (old) db.updateFound(old.id, { lastSeen: today(), ...listedAgain(old, group, wants), ...(isListedNow(group) && { openOn: today() }), ...(!old.posting && givenPosting(group)) });
     else if (!appliedKeys.has(key) && !group.some((j) => appliedUrls.has(j.url))) {
       const rated = rate(asFound(group, wants));
       if (rated) kept.push(rated);
@@ -184,13 +202,17 @@ async function check(wants: Wants, sources: Sources, busy: Set<string>, progress
   const missing = [...known.values()].filter((j) => j.status === "open" && !groups.has(keyOf(j)));
   // With the online search switched off, nothing at all is sent to it.
   const gone = missing.length && wants.online !== false ? await sources.gone(missing.flatMap((j) => j.sources.filter((s) => s.name === ONLINE).map((s) => s.ref)).filter(Boolean)).catch((e) => (console.error(e), new Set<string>())) : new Set<string>();
-  for (const j of missing) if (j.sources.every((s) => gone.has(s.ref))) db.updateFound(j.id, { status: "closed" });
+  for (const j of missing) {
+    const others = j.sources.filter((s) => s.name !== LINKEDIN);
+    if (others.length ? others.every((s) => gone.has(s.ref)) : daysBetween(j.lastSeen, today()) > LINKEDIN_LASTS_DAYS) db.updateFound(j.id, { status: "closed" });
+  }
 
-  const canOpen = (list: Rated[]) => list.filter((r) => !r.judged.hidden && !busy.has(siteOf(r.job.url))).sort(byBest);
+  // LinkedIn's own pages are never opened by the check. What Apify sent is all it uses.
+  const canOpen = (list: Rated[]) => list.filter((r) => !isOnLinkedIn(r.job) && !r.judged.hidden && !busy.has(siteOf(r.job.url))).sort(byBest);
   const stored = db.foundJobs().filter((j) => j.status === "open").map(rate).filter((r) => r !== null);
   const again = canOpen(stored.filter(({ job }) => job.posting && job.triedOn !== today() && job.openOn !== today())).slice(0, MOST_REOPENED);
   const unread = stored.filter(({ job }) => !job.posting && (!job.unopened || !job.triedOn || daysBetween(job.triedOn, today()) >= RETRY_AFTER_DAYS));
-  const toOpen = [...again, ...canOpen([...kept, ...unread]).slice(0, MOST_OPENED - again.length)].map((r) => r.job);
+  const toOpen = [...again, ...canOpen([...kept.filter((r) => !r.job.posting), ...unread]).slice(0, MOST_OPENED - again.length)].map((r) => r.job);
   const opened = await openPostings(toOpen, sources, { busy, onProgress: (done) => progress({ step: "open", done, total: toOpen.length }) });
 
   for (const { job } of kept) db.addFound({ ...job, ...opened.get(job.id) });
@@ -208,7 +230,7 @@ async function check(wants: Wants, sources: Sources, busy: Set<string>, progress
     progress({ step: "read", done: ++read, total: toRead.length });
   }) : { error: "" };
   tidy();
-  return { seen: jobs.length, companies: new Set(jobs.map((j) => nameKey(j.company))).size, sources: [{ name: ONLINE, error }, { name: CLAUDE, error: claudeError }, ...[...direct.failed].map(([name, why]) => ({ name, error: why }))] };
+  return { seen: jobs.length, companies: new Set(jobs.map((j) => nameKey(j.company))).size, sources: [{ name: ONLINE, error }, { name: CLAUDE, error: claudeError }, ...(linkedIn ? [{ name: LINKEDIN, error: linkedIn.error }] : []), ...[...direct.failed].map(([name, why]) => ({ name, error: why }))] };
 }
 
 /** Whether a posting now says something else. Small changes, such as how long ago it was posted, don't count. */
@@ -266,15 +288,23 @@ export async function readFound(id: string, sources: Pick<Sources, "read" | "wai
   if (db.foundJobs().some((j) => j.id === id)) db.updateFound(id, { asked: false, askError });
 }
 
-/** A company's own careers site only lists jobs that are open. */
-const isListedNow = (group: Listed[]) => group.some((j) => j.from === CAREERS_SITE);
+/** A company's own careers site only lists jobs that are open, and LinkedIn is only searched for new ones. */
+const isListedNow = (group: Listed[]) => group.some((j) => j.from === CAREERS_SITE || j.from === LINKEDIN);
+const isOnLinkedIn = (job: Pick<FoundJob, "url">) => siteOf(job.url) === "linkedin.com";
+/** The posting, when a source gave all of it. */
+function givenPosting(group: Listed[]): Partial<FoundJob> {
+  const posting = group.find((j) => j.posting)?.posting;
+  return posting ? { posting, unopened: "", closes: closesOn(posting, today()), triedOn: today(), openOn: today() } : {};
+}
 
 /** What changes when a known job turns up under a new listing. */
 function listedAgain(old: FoundJob, group: Listed[], wants: Wants): Partial<FoundJob> {
   const fresh = group.filter((j) => !old.sources.some((s) => s.ref === j.ref));
   // Another source finding the same job isn't the employer listing it again.
   const alsoAt = old.status === "open" && !fresh.some((j) => old.sources.some((s) => s.name === j.from));
-  if (fresh.length < group.length || alsoAt) return fresh.length ? { sources: [...old.sources, ...fresh.map(asSource)] } : {};
+  // A company's own page is a better link than LinkedIn's.
+  const better = isOnLinkedIn(old) && fresh.find((j) => j.from !== LINKEDIN)?.url;
+  if (fresh.length < group.length || alsoAt) return fresh.length ? { sources: [...old.sources, ...fresh.map(asSource)], ...(better && { url: better }) } : {};
   const { url, sources, places } = asFound(group, wants);
   const moved = { url, sources, places, triedOn: "" };
   if (old.status !== "closed") return moved;
@@ -286,11 +316,11 @@ const asSource = (j: Listed) => ({ name: j.from, url: j.url, ref: j.ref });
 /** One job out of every listing of it, linked to the place he would like best, and to the company's own site if it can be. */
 function asFound(group: Listed[], wants: Wants): FoundJob {
   const grade = (j: Listed) => placeOf(j.places, wants.places)?.grade ?? 0;
-  const [best] = [...group].sort((a, b) => grade(b) - grade(a) || Number(b.from === CAREERS_SITE) - Number(a.from === CAREERS_SITE) || b.posted.localeCompare(a.posted));
+  const [best] = [...group].sort((a, b) => grade(b) - grade(a) || Number(b.from === CAREERS_SITE) - Number(a.from === CAREERS_SITE) || Number(a.from === LINKEDIN) - Number(b.from === LINKEDIN) || b.posted.localeCompare(a.posted));
   return {
     id: best.ref || best.url, title: best.title, company: best.company, places: [...new Set([...best.places, ...group.flatMap((j) => j.places)])], url: best.url,
     sources: group.map(asSource), type: best.type, pay: best.pay, posted: best.posted, closes: "",
-    posting: "", unopened: "", status: "open", shown: false, jobId: "", firstSeen: today(), lastSeen: today(), ...(isListedNow(group) && { openOn: today() }),
+    posting: "", unopened: "", status: "open", shown: false, jobId: "", firstSeen: today(), lastSeen: today(), ...(isListedNow(group) && { openOn: today() }), ...givenPosting(group),
   };
 }
 
@@ -456,8 +486,8 @@ export function findings() {
     worth: worth.map((r) => card(r, applied, all, version)),
     rest: seen.filter((r) => !top.has(r)).map((r) => card(r, applied, all, version)),
     hidden: hidden.map(({ job, judged }): HiddenJob => ({ id: job.id, title: job.title, company: job.company, place: judged.place.name, url: job.url, say: judged.hidden!.say, quote: judged.hidden!.quote })),
-    canCheck: canCheck(), onlineError: wants.online !== false ? errorOf(ONLINE) : "", claudeError: errorOf(CLAUDE),
-    problems: check?.sources.filter((s) => s.error && (s.name !== ONLINE || wants.online !== false)) ?? [],
+    canCheck: canCheck(), errors: [wants.online !== false && errorOf(ONLINE), usesLinkedIn(wants) && errorOf(LINKEDIN), errorOf(CLAUDE)].filter((e) => !!e).map(String),
+    problems: check?.sources.filter((s) => s.error && (s.name !== ONLINE || wants.online !== false) && (s.name !== LINKEDIN || usesLinkedIn(wants))) ?? [],
   };
 }
 

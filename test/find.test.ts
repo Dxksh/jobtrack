@@ -5,6 +5,7 @@ import path from "node:path";
 import { after, beforeEach, test } from "node:test";
 import { addDays, addMonths, today } from "../lib/dates.ts";
 import { CAREERS_SITE } from "../lib/listings.ts";
+import { LINKEDIN } from "../lib/linkedin.ts";
 import { ONLINE, type Listed } from "../lib/online.ts";
 import { LinkError } from "../lib/posting.ts";
 import type { Reading, Want } from "../lib/types.ts";
@@ -33,13 +34,16 @@ const comparing = (reads: Reads, error = "") => async (jobs: { id: string; title
   for (const j of jobs) if (reads[j.title]) onRead(j.id, { say: `About ${j.title}`, wants: wants(reads[j.title].has), experience: reads[j.title].experience ?? "", profile: profileVersion(db.facts()) });
   return { error };
 };
+/** What LinkedIn was asked since the last test. It's only asked when there is a key. */
+const linkedInAsked: { skip: string[]; hours: number }[] = [];
 /** Runs a check against a pretend search and pretend pages, and returns the pages it opened. */
 /** What the online search has been asked about since the last test. */
 const asked: string[] = [];
-async function check(jobs: Listed[], pages: Pages = {}, { error = "", gone = [] as string[], direct = [] as Listed[], failed = [] as [string, string][], reads = {} as Reads, claudeError = "" } = {}) {
+async function check(jobs: Listed[], pages: Pages = {}, { error = "", gone = [] as string[], direct = [] as Listed[], failed = [] as [string, string][], reads = {} as Reads, claudeError = "", linkedIn = [] as Listed[], linkedInError = "" } = {}) {
   const opened: string[] = [];
   sentToClaude = [];
   await runCheck({
+    linkedIn: async (_, skip, hours) => { linkedInAsked.push({ skip, hours }); return { jobs: linkedIn, error: linkedInError }; },
     listings: async () => ({ jobs: direct, failed: new Map(failed) }),
     search: async () => ({ jobs, error }), gone: async (refs) => { asked.push(...refs); return new Set(gone); }, register: async () => {}, wait: async () => {}, compare: comparing(reads, claudeError),
     read: async (url) => {
@@ -56,6 +60,9 @@ const titles = (list: { title: string }[]) => list.map((j) => j.title).sort();
 
 beforeEach(() => {
   asked.length = 0;
+  linkedInAsked.length = 0;
+  delete process.env.APIFY_TOKEN;
+  for (const c of db.checks()) db.updateCheck(c.id, { sources: [] });
   for (const j of db.foundJobs()) db.deleteFound(j.id);
   for (const j of db.jobs()) db.deleteJob(j.id);
   followCompanies([]);
@@ -330,7 +337,7 @@ test("a job on a company's own site and in the search is one job, links to the c
 
 test("companies whose sites failed are named", async () => {
   await check([], {}, { failed: [["Tidewell Water", "The careers site couldn’t be reached."]] });
-  assert.deepEqual([findings()!.problems, findings()!.onlineError], [[{ name: "Tidewell Water", error: "The careers site couldn’t be reached." }], ""]);
+  assert.deepEqual([findings()!.problems, findings()!.errors], [[{ name: "Tidewell Water", error: "The careers site couldn’t be reached." }], []]);
 });
 
 test("a register entry confirmed for a company counts, until it leaves the register", async () => {
@@ -404,7 +411,7 @@ test("Claude reads at most 15 jobs a check, never hidden ones, and the best firs
 test("when Claude can't read, the jobs are still there and the reason is given", async () => {
   await check([listed("Graduate Software Engineer", "Ashlar Rail")], {}, { claudeError: "You’ve reached your Claude usage limit." });
   const f = findings()!;
-  assert.deepEqual([f.worth.length, f.worth[0].rating.profile, f.claudeError], [1, null, "You’ve reached your Claude usage limit."]);
+  assert.deepEqual([f.worth.length, f.worth[0].rating.profile, f.errors], [1, null, ["You’ve reached your Claude usage limit."]]);
   assert.deepEqual(f.problems.map((p) => p.name), [CLAUDE]);
 });
 
@@ -467,4 +474,67 @@ test("a well rated job isn't pushed out by ones nobody could open", async () => 
   assert.deepEqual(split(), [7, 3]);
   await check([...shut, ...rated], {}, { reads: Object.fromEntries(rated.map((j) => [j.title, { has: 4 }])) });
   assert.deepEqual(split(), [8, 2]);
+});
+
+const onLinkedIn = (title: string, company: string, more: Partial<Listed> = {}) =>
+  listed(title, company, { from: LINKEDIN, url: `https://www.linkedin.com/jobs/view/${title.length}0000`, ref: `linkedin-${title.length}0000`, posting: words(title, `Closing date: ${addDays(today(), 9)}`), ...more });
+
+test("LinkedIn is only searched with a key, unless switched off, and once a day", async () => {
+  const job = onLinkedIn("Graduate Software Engineer", "Ashlar Rail");
+  await check([], {}, { linkedIn: [job] });
+  assert.equal(linkedInAsked.length, 0);
+  process.env.APIFY_TOKEN = "key";
+  db.saveWants({ ...db.wants()!, linkedIn: false });
+  await check([], {}, { linkedIn: [job] });
+  assert.equal(linkedInAsked.length, 0);
+  db.saveWants({ ...db.wants()!, linkedIn: true });
+  await check([], {}, { linkedIn: [job], linkedInError: "No luck." });
+  assert.deepEqual([findings()!.errors, findings()!.worth.length], [["No luck."], 1]);
+  await check([], {}, { linkedIn: [job] });
+  await check([], {}, { linkedIn: [job] });
+  assert.deepEqual(linkedInAsked, [{ skip: [], hours: 168 }, { skip: [job.ref], hours: 168 }]);
+  assert.deepEqual(findings()!.errors, []);
+});
+
+test("a LinkedIn job comes with its posting, so its page is never opened", async () => {
+  process.env.APIFY_TOKEN = "key";
+  const job = onLinkedIn("Graduate Software Engineer", "Ashlar Rail");
+  assert.deepEqual(await check([], {}, { linkedIn: [job] }), []);
+  assert.deepEqual(sentToClaude, [job.title]);
+  const [card] = findings()!.worth;
+  assert.deepEqual([card.note, card.closes, card.when], ["", addDays(today(), 9), "new today"]);
+  db.updateFound(db.foundJobs()[0].id, { triedOn: "2026-01-01", openOn: "2026-01-01" });
+  assert.deepEqual(await check([]), []);
+});
+
+test("a job on LinkedIn and elsewhere is one job with the other link, and LinkedIn's text fills in for a page that wouldn't open", async () => {
+  process.env.APIFY_TOKEN = "key";
+  const here = listed("Graduate Software Engineer", "Ashlar Rail");
+  const there = onLinkedIn("Graduate Software Engineer", "Ashlar Rail Ltd");
+  await check([here], { [here.title]: new LinkError("no", "unreadable") });
+  assert.equal(db.foundJobs()[0].posting, "");
+  const nextDay = () => { for (const c of db.checks()) db.updateCheck(c.id, { sources: [] }); };
+  nextDay();
+  await check([], {}, { linkedIn: [there] });
+  assert.equal(db.foundJobs().length, 1);
+  assert.equal(db.foundJobs()[0].posting, there.posting);
+  assert.deepEqual([findings()!.worth[0].url, findings()!.worth[0].note], [here.url, ""]);
+
+  db.deleteFound(db.foundJobs()[0].id);
+  nextDay();
+  await check([], {}, { linkedIn: [there] });
+  await check([here]);
+  assert.equal(findings()!.worth[0].url, here.url);
+});
+
+test("a job only seen on LinkedIn counts as closed after a month", async () => {
+  process.env.APIFY_TOKEN = "key";
+  await check([], {}, { linkedIn: [onLinkedIn("Graduate Software Engineer", "Ashlar Rail")] });
+  const { id } = db.foundJobs()[0];
+  db.updateFound(id, { lastSeen: addDays(today(), -30) });
+  await check([]);
+  assert.equal(db.foundJobs()[0].status, "open");
+  db.updateFound(id, { lastSeen: addDays(today(), -31) });
+  await check([]);
+  assert.equal(db.foundJobs()[0].status, "closed");
 });

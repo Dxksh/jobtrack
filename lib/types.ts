@@ -205,6 +205,8 @@ export type Wants = { roles: string[]; places: string[]; kinds: JobKind[]; minPa
   settled?: string[];
   /** False when he has switched off the career-ops online search. */
   online?: boolean;
+  /** False when he has switched off LinkedIn. It also needs his Apify key. */
+  linkedIn?: boolean;
 };
 
 /** Something an employer says outside its postings that could affect him, with where and when it was read. */

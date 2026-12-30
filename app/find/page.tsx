@@ -5,7 +5,7 @@ import { Submit, Watch } from "@/components/bits";
 import { FoundLists, StartCheck } from "@/components/found";
 import { WantsForm } from "@/components/wants-form";
 import { fullDay, shortDay, today } from "@/lib/dates";
-import { CLAUDE, findings, isDue } from "@/lib/find";
+import { findings, hasLinkedInKey, isDue } from "@/lib/find";
 import { KIND_LABELS, type Check, type Wants } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Find jobs" };
@@ -59,10 +59,10 @@ function Checking({ check }: { check: Check }) {
 export default function FindJobs() {
   const f = findings();
   const title = <div className="title"><h1>Find jobs</h1><p>{fullDay(today())}</p></div>;
-  if (!f) return <>{title}<WantsForm wants={null} companies="" first /></>;
+  if (!f) return <>{title}<WantsForm wants={null} companies="" linkedInKey={hasLinkedInKey()} first /></>;
 
   const { wants, check, running, worth, problems } = f;
-  const failed = problems.filter((p) => p.error !== f.onlineError && p.name !== CLAUDE);
+  const failed = problems.filter((p) => !f.errors.includes(p.error));
   const anyNew = worth.some((j) => j.when === "new today");
   const lists = <FoundLists worth={worth} rest={f.rest} hidden={f.hidden} problems={problems} heading={running ? (anyNew ? "Today’s list" : "The list so far") : worth.length && !anyNew ? "Still open from earlier days" : undefined} />;
   const empty = !worth.length && !f.rest.length && !f.hidden.length;
@@ -83,7 +83,7 @@ export default function FindJobs() {
         </div>
         <LookingFor wants={wants} />
         {!f.canCheck && <p className="card sub">The online search is switched off in your profile, so there’s nothing to check.</p>}
-        {(f.onlineError || f.claudeError || failed.length >= MANY_FAILED) && <div className="notice" role="alert"><p>{[f.onlineError, failed.length >= MANY_FAILED && `${failed.length} companies’ careers sites couldn’t be checked.`, f.claudeError].filter(Boolean).join(" ")} Jobs found earlier are still here.</p></div>}
+        {(f.errors.length > 0 || failed.length >= MANY_FAILED) && <div className="notice" role="alert"><p>{[...f.errors, failed.length >= MANY_FAILED && `${failed.length} companies’ careers sites couldn’t be checked.`].filter(Boolean).join(" ")} Jobs found earlier are still here.</p></div>}
       </section>
       {(!empty || problems.length > 0) && lists}
     </>

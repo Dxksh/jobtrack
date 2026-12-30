@@ -6,7 +6,9 @@ import { JOB_KINDS, KIND_LABELS, type JobKind, type Wants } from "@/lib/types";
 import { Submit } from "./bits";
 
 /** With `first`, this is the first use of Find jobs, and saving starts a check. */
-export function WantsForm({ wants, companies, covered, first = false }: { wants: Wants | null; companies: string; covered?: { direct: number; searchOnly: string[] }; first?: boolean }) {
+export function WantsForm({ wants, companies, covered, linkedInKey, first = false }: { wants: Wants | null; companies: string; covered?: { direct: number; searchOnly: string[] };
+  /** Whether there is an Apify key to search LinkedIn with. */
+  linkedInKey: boolean; first?: boolean }) {
   const [kinds, setKinds] = useState<JobKind[]>(wants?.kinds ?? ["scheme", "permanent", "contract"]);
   return (
     <form action={saveWants} className={first ? "card wants narrow" : "card wants"} id="looking">
@@ -23,7 +25,7 @@ export function WantsForm({ wants, companies, covered, first = false }: { wants:
         {!!covered?.direct && (
           <p className="sub">
             Jobtrack reads the careers sites of {covered.direct} of these itself.
-            {covered.searchOnly.length > 0 && ` It can only look for the rest in the online search, which misses many, so check their sites yourself: ${covered.searchOnly.join(", ")}.`}
+            {covered.searchOnly.length > 0 && ` It can only look for the rest ${linkedInKey ? "on LinkedIn and in the online search, which miss some" : "in the online search, which misses many"}, so check their sites yourself: ${covered.searchOnly.join(", ")}.`}
           </p>
         )}
       </div>
@@ -40,6 +42,13 @@ export function WantsForm({ wants, companies, covered, first = false }: { wants:
         <label className="tick"><input type="checkbox" name="online" defaultChecked={wants?.online !== false} />Use the career-ops online search</label>
         <p className="sub">A free job search by another project. It’s sent the companies above and search words made from your roles and places, never your name, CV or profile.</p>
       </div>
+      {linkedInKey && (
+        <div>
+          <input type="hidden" name="hasLinkedIn" value="yes" />
+          <label className="tick"><input type="checkbox" name="linkedIn" defaultChecked={wants?.linkedIn !== false} />Search LinkedIn once a day</label>
+          <p className="sub">Done through Apify with your key, for about 9 cents of your credit a day at most. It’s sent search words, places and the companies above that Jobtrack can’t read itself, never your name, CV or LinkedIn login.</p>
+        </div>
+      )}
       <Submit className={first ? "primary" : "plain"}>{first ? "Save and check for jobs" : "Save"}</Submit>
     </form>
   );

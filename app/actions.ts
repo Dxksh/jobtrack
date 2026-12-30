@@ -166,7 +166,7 @@ export async function saveWants(form: FormData) {
   const kinds = JOB_KINDS.filter((k) => form.getAll("kinds").includes(k));
   if (!roles.length || !places.length || !kinds.length) return;
   const first = !db.wants();
-  db.saveWants({ roles, places, settled: lines(form, "settled"), kinds, minPay: Number(field(form, "minPay").replace(/[^\d]/g, "")) || 0, online: form.has("online") });
+  db.saveWants({ roles, places, settled: lines(form, "settled"), kinds, minPay: Number(field(form, "minPay").replace(/[^\d]/g, "")) || 0, online: form.has("online"), linkedIn: form.has("hasLinkedIn") ? form.has("linkedIn") : db.wants()?.linkedIn });
   followCompanies(lines(form, "companies"));
   if (first) startCheck();
   refresh();
